@@ -41,7 +41,7 @@ table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border-bottom:1p
   <datalist id="tk"></datalist>
   <select id="every" style="width:auto" aria-label="Auto-refresh"><option value="0">REFRESH OFF</option><option value="15">REFRESH 15S</option><option value="60" selected>REFRESH 1M</option><option value="300">REFRESH 5M</option></select>
   <button id="bkBtn" style="width:auto" title="Save every tab, the trade log, alerts and settings to one file">Backup all</button><button id="rsBtn" style="width:auto" title="Load a backup file">Restore</button><input id="rsIn" type="file" accept=".json,application/json" hidden>
-  <div class="stat"><span>MKT <b id="mkt">—</b></span><span>NEXT <b id="next">—</b></span><span>FMP <b id="calls">0</b>/250</span><span>CHAIN CR <b id="mdc">—</b></span><span><b id="clock"></b></span></div>
+  <div class="stat"><span id="manTop" hidden style="background:var(--amb);color:#000;font-weight:600;padding:0 5px">MANUAL PRICE</span><span>MKT <b id="mkt">—</b></span><span>NEXT <b id="next">—</b></span><span>FMP <b id="calls">0</b>/250</span><span>CHAIN CR <b id="mdc">—</b></span><span><b id="clock"></b></span></div>
 </div>
 <nav class="fk" id="fk"><a href="#p-quote"><b>1</b>QUOTE</a><a href="#p-pnl"><b>2</b>P&amp;L</a><a href="#p-chart"><b>3</b>CHART</a><a href="#p-chain"><b>4</b>CHAIN</a><a href="#p-legs"><b>5</b>LEGS</a><a href="#p-risk"><b>6</b>RISK</a><a href="#p-scen"><b>7</b>SCENARIO</a><a href="#p-alrt"><b>8</b>ALERTS</a><a href="#p-hist"><b>9</b>HISTORY</a><a href="#p-log"><b>0</b>TRADE LOG</a></nav>
 <style>
@@ -73,7 +73,9 @@ table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border-bottom:1p
 </style>
 <main class="g" id="main" hidden>
   <section class="p s4" id="p-quote"><h2>Quote <span id="qex"></span></h2><div class="b">
-    <div class="dim" id="qname"></div><div class="big num" id="qpx"></div><div class="num" id="qch" style="font-size:16px;margin:2px 0 8px"></div>
+    <div class="dim" id="qname"></div><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><div class="big num" id="qpx"></div><span id="manTag" hidden style="background:var(--amb);color:#000;font-weight:600;font-size:12px;padding:2px 6px">MANUAL</span></div><div class="num" id="qch" style="font-size:16px;margin:2px 0 8px"></div>
+    <style>#ovr{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 8px}#ovr input{width:110px;min-height:30px;padding:3px 6px}#ovr button{padding:2px 7px;min-height:30px;font-size:11px}#ovrLive{flex:1 1 100%;font-size:12px}</style>
+    <form id="ovr" novalidate><input id="ovrIn" type="number" step="any" placeholder="Set price" aria-label="Set your own stock price"><button type="submit">Set</button><button type="button" data-pct="-5">−5%</button><button type="button" data-pct="-1">−1%</button><button type="button" data-pct="1">+1%</button><button type="button" data-pct="5">+5%</button><button type="button" id="ovrBack" hidden class="go">Back to live</button><div id="ovrLive" class="amb" hidden></div></form>
     <dl class="kv num" id="qkv"></dl><div class="dim" id="qtime" style="font-size:12px;margin-top:6px"></div></div></section>
 
   <section class="p s4" id="p-pnl"><h2>Position P&amp;L <span>live, from your Greeks</span></h2><div class="b">
@@ -214,7 +216,7 @@ if(!Array.isArray(db.trades)){db.trades=[];for(const[s,v]of Object.entries(db.ti
 const activeTrade=()=>db.trades.find(t=>t.id===db.active);
 function syncT(){const t=activeTrade();if(t&&sym&&t.sym===sym){t.legs=legs;t.updated=Date.now();if(t.auto)t.name=autoName(t)}}
 const save=()=>{syncT();ls.set('optTerm',db);drawTabs()};
-let sym='',spot=0,legs=[],timer=null,nextAt=0,h=0,dv=0,rg=25,actx=null;
+let sym='',spot=0,liveSpot=0,manualSpot=null,legs=[],timer=null,nextAt=0,h=0,dv=0,rg=25,actx=null;
 
 /* status bar */
 const calls=()=>{const c=ls.get('fmpCalls');return c&&c.d===today()?c.n:0};
@@ -237,8 +239,8 @@ async function fetchQuote(s){
   catch(e){$('msg').className='dn';$('msg').textContent='ERROR '+s+': '+e.message+(e.message==='Failed to fetch'?' — open the downloaded file in your browser; the hosted page cannot reach outside sites.':'');return null}
 }
 function showQuote(q){
-  spot=+q.price;$('qname').textContent=q.name||sym;$('qex').textContent=sym+(q.exchange?' · '+q.exchange:'');
-  $('qpx').textContent=spot.toFixed(2);const ch=+q.change||0,cp=+(q.changePercentage??q.changesPercentage)||0;
+  liveSpot=+q.price;spot=manualSpot??liveSpot;$('qname').textContent=q.name||sym;$('qex').textContent=sym+(q.exchange?' · '+q.exchange:'');
+  manUI();const ch=+q.change||0,cp=+(q.changePercentage??q.changesPercentage)||0;
   $('qch').textContent=`${ch>=0?'▲ +':'▼ −'}${Math.abs(ch).toFixed(2)}  ${cp>=0?'+':'−'}${Math.abs(cp).toFixed(2)}%`;$('qch').className='num '+(ch>=0?'up':'dn');
   const kv=[['Open',q.open],['Prev close',q.previousClose],['Day low',q.dayLow],['Day high',q.dayHigh],['52w low',q.yearLow],['52w high',q.yearHigh],['Volume',q.volume!=null?(+q.volume).toLocaleString('en-US'):null],['50d avg',q.priceAvg50]];
   $('qkv').innerHTML=kv.filter(x=>x[1]!=null&&x[1]!=='').map(([a,b])=>`<dt>${a}</dt><dd>${esc(typeof b==='number'?b.toFixed(2):b)}</dd>`).join('');
@@ -247,7 +249,7 @@ function showQuote(q){
 async function load(){
   const s=$('sym').value.trim().toUpperCase();if(!s)return;
   const q=await fetchQuote(s);if(!q)return;
-  const same=s===sym;syncT();sym=s;db.last=s;showQuote(q);
+  const same=s===sym;syncT();if(!same)manualSpot=null;sym=s;db.last=s;showQuote(q);manUI();
   let t=activeTrade();if(!t||t.sym!==s){t=db.trades.filter(x=>x.sym===s).sort((a,b)=>b.updated-a.updated)[0];if(!t){t=newTrade(s);db.trades.push(t)}db.active=t.id}
   legs=t.legs;if(!legs.length)legs.push(blank());$('main').hidden=false;drawLegs();drawAlerts();render();record();schedule();save();if(!same){chain=null;$('chain').innerHTML='';$('chSub').textContent='MarketData.app';loadExp()}
 }
@@ -323,7 +325,7 @@ function render(){
   const live=livePnl(),model=pnlAt(spot,0),E=stats(),G=greeks(),cost=L().reduce((a,l)=>a+mul(l)*n0(l.entry),0);
   $('live').textContent=fp(live);$('live').className='big num '+cls(live);
   $('liveSub').textContent=cost?`${(live/Math.abs(cost)*100).toFixed(1)}% of ${cost>0?'premium paid':'premium received'}`:'';
-  document.title=`${sym} ${spot.toFixed(2)} | P&L ${fp(live)}`;
+  document.title=`${sym} ${spot.toFixed(2)}${manualSpot!=null?' (manual)':''} | P&L ${fp(live)}`;
   const kv=[['Model P&L (your IV)',fp(model),cls(model)],[cost>=0?'Premium paid':'Premium received',fm(Math.abs(cost)),''],['Max profit @ exp',E.up?'UNLIMITED':fm(E.mx),'up'],['Max loss @ exp',E.dn?'UNLIMITED':fm(E.mn),'dn'],
     ['Breakeven(s)',E.be.length?E.be.map(b=>b.toFixed(2)).join(' / '):'—',''],['Chance of profit',(E.pop*100).toFixed(0)+'%',''],['Days to expiry',E.T.toFixed(1),''],['1σ move to exp','±'+(spot*(Math.exp(E.sd)-1)).toFixed(2),'']];
   {const R=realised(db.active);if(R.n)kv.push(['Realised (closed legs)',fp(R.pnl),cls(R.pnl)],['Open + realised',fp(live+R.pnl),cls(live+R.pnl)])}
@@ -393,7 +395,7 @@ svg.addEventListener('pointermove',e=>{if(!sc)return;const r=svg.getBoundingClie
 svg.addEventListener('pointerleave',()=>{tip.style.display='none';const c=$('cross');if(c)c.setAttribute('opacity','0')});
 
 const hkey=()=>'optHist_'+(db.active||sym)+'_'+today();
-function record(){if(!sym||!L().length)return;const a=ls.get(hkey())||[];a.push({t:Date.now(),s:spot,p:+livePnl().toFixed(2)});ls.set(hkey(),a.slice(-1500));drawHist()}
+function record(){if(!sym||!L().length||manualSpot!=null)return;const a=ls.get(hkey())||[];a.push({t:Date.now(),s:spot,p:+livePnl().toFixed(2)});ls.set(hkey(),a.slice(-1500));drawHist()}
 function drawHist(){
   const s=$('hsvg'),W=s.clientWidth,H=s.clientHeight;if(!W||!sym)return;const a=ls.get(hkey())||[];
   if(a.length<2){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="#8c8c8c" font-size="12">Builds up as the price refreshes (${a.length} point${a.length===1?'':'s'} so far today)</text>`;$('hsub').textContent='';return}
@@ -415,7 +417,7 @@ $('aF').onsubmit=e=>{e.preventDefault();const v=+$('aV').value;if(!sym||!isFinit
   if('Notification' in window&&Notification.permission==='default')try{Notification.requestPermission()}catch(_){}if(!actx)try{actx=new AudioContext()}catch(_){}save();drawAlerts();checkAlerts()};
 $('aL').onclick=e=>{const i=e.target.dataset.a;if(i==null)return;db.alerts[sym].splice(+i,1);save();drawAlerts()};
 function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.25)}catch(_){}}
-function checkAlerts(){const a=db.alerts[sym]||[],pl=livePnl();let fired=[];
+function checkAlerts(){if(manualSpot!=null)return;const a=db.alerts[sym]||[],pl=livePnl();let fired=[];
   a.forEach(x=>{if(x.hit)return;const val=x.k[1]==='x'&&x.k[0]==='p'?spot:pl,hit=x.k.endsWith('>')?val>=x.v:val<=x.v;if(hit){x.hit=Date.now();fired.push(`${sym}: ${AL[x.k]} ${x.v} (now ${val.toFixed(2)})`)}});
   if(fired.length){save();drawAlerts();const p=$('p-alrt');p.classList.remove('flash');void p.offsetWidth;p.classList.add('flash');beep();
     $('msg').className='dn';$('msg').textContent='ALERT · '+fired.join(' · ');
@@ -765,6 +767,16 @@ $('rsIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
     $('msg').textContent=`Backup from ${new Date(d.savedAt).toLocaleString()}: ${d.db.trades.length} tabs, ${(d.db.journal||[]).length} logged legs. Press CONFIRM RESTORE to replace what's here now (take a backup first if you want to keep it).`;
     setTimeout(()=>{if(rsPending===d){rsPending=null;$('rsBtn').textContent='Restore';$('rsBtn').classList.remove('go')}},20000)}
   catch(_){$('msg').className='dn';$('msg').textContent="That file isn't a backup from this tool."}};
+
+/* manual stock price override */
+function manUI(){const on=manualSpot!=null;$('manTag').hidden=$('manTop').hidden=$('ovrBack').hidden=$('ovrLive').hidden=!on;
+  $('qpx').textContent=spot?spot.toFixed(2):'';$('qpx').className='big num'+(on?' amb':'');
+  if(on)$('ovrLive').textContent=`Using your price. Live is ${liveSpot?liveSpot.toFixed(2):'—'} (${liveSpot?((manualSpot/liveSpot-1)*100>=0?'+':'')+((manualSpot/liveSpot-1)*100).toFixed(2)+'%':''}). Alerts and history pause until you go back to live.`}
+function setManual(v){if(!(v>0)||!sym)return;manualSpot=+(+v).toFixed(4);spot=manualSpot;manUI();render();$('msg').className='amb';$('msg').textContent=`Manual price ${spot.toFixed(2)} in use for ${sym}. Press Back to live to return to the live feed.`}
+$('ovr').onsubmit=e=>{e.preventDefault();const v=+$('ovrIn').value;if(v>0){setManual(v);$('ovrIn').value=''}};
+$('ovr').addEventListener('click',e=>{const p=e.target.dataset.pct;if(p!=null)setManual((manualSpot??liveSpot??spot)*(1+ +p/100))});
+$('ovrBack').onclick=()=>{manualSpot=null;spot=liveSpot||spot;manUI();render();record();$('msg').className='up';$('msg').textContent=`Back to the live price for ${sym}: ${spot.toFixed(2)}.`};
+$('qpx').title='Type a price in the box below to override it';
 
 /* trade tabs */
 const shortD=x=>{const d=new Date(x+'T12:00');return isNaN(d)?'':d.getDate()+' '+d.toLocaleString('en-GB',{month:'short'})};
