@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Options P&amp;L Terminal</title>
+<meta name="claude:search" content="A dark trading-terminal style options P&L tracker. Type a ticker in the command bar to pull a live price, enter option legs with strike, expiry, entry price, IV and Greeks, and see live P&L, its breakdown by delta, gamma, theta and vega, risk notes, payoff chart with expected-move band, scenario grid, price and P&L alerts and an intraday P&L history. Amber-on-black panels like a financial data terminal.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a market-data terminal: dense, exact, nothing decorative.
+   IDEA: amber-on-black panels with function bars, every figure live.
+   PICTURE: the P&L curve with expected-move band, flanked by quote, P&L and attribution panels.
+   COLOUR and TYPE: black, amber headers, white figures, green/red P&L; IBM Plex Mono throughout.
+   LAYOUT: command bar, function keys, 12-column panel grid; one column under 820px. */
+:root{color-scheme:dark;--bg:#000;--pan:#0a0a0a;--line:#2a2a2a;--amb:#ffa028;--txt:#ececec;--dim:#8c8c8c;--up:#3ddc84;--dn:#ff4f4f;--cy:#5fd7ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;overflow-x:clip}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}.up{color:var(--up)}.dn{color:var(--dn)}.dim{color:var(--dim)}.amb{color:var(--amb)}.cy{color:var(--cy)}
+input,select,button{font:inherit;color:var(--txt);background:#141414;border:1px solid var(--line);border-radius:0;padding:6px 8px;min-height:34px;width:100%}
+button{cursor:pointer;width:auto;background:#1c1c1c;color:var(--amb);font-weight:600;text-transform:uppercase;letter-spacing:.02em}
+button:hover{background:var(--amb);color:#000}
+:focus-visible{outline:2px solid var(--amb);outline-offset:0}
+@media(max-width:820px){input,select,button{font-size:16px;min-height:44px}}
+table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border-bottom:1px solid #1a1a1a;text-align:right}th{color:var(--amb);font-weight:500;font-size:12px;text-transform:uppercase}th:first-child,td:first-child{text-align:left}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px;background:#111;border-bottom:1px solid var(--line)}
+.brand{background:var(--amb);color:#000;font-weight:600;padding:6px 10px;min-height:34px;display:flex;align-items:center}
+.cmd{display:flex;flex:1 1 280px;align-items:center;background:#000;border:1px solid var(--amb)}
+.cmd span{color:var(--amb);padding:0 8px}.cmd input{border:0;background:#000;text-transform:uppercase;color:var(--amb);font-weight:600}
+.go{background:var(--amb);color:#000}
+.stat{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;padding:0 6px}.stat b{color:var(--txt);font-weight:500}
+.fk{display:flex;gap:2px;padding:4px 6px;background:#000;border-bottom:1px solid var(--line);overflow-x:auto}
+.fk a{flex:none;color:var(--txt);text-decoration:none;font-size:12px;padding:3px 8px;background:#151515}.fk a b{color:#000;background:var(--amb);padding:0 4px;margin-right:6px}
+.fk a:hover{background:#222}
+</style>
+<div class="top">
+  <div class="brand">OPTX</div>
+  <form class="cmd" id="cmdF"><span>&gt;</span><input id="sym" list="tk" autocomplete="off" placeholder="TICKER  e.g. AAPL" aria-label="Ticker"><button class="go" type="submit">GO</button></form>
+  <datalist id="tk"></datalist>
+  <select id="every" style="width:auto" aria-label="Auto-refresh"><option value="0">REFRESH OFF</option><option value="15">REFRESH 15S</option><option value="60" selected>REFRESH 1M</option><option value="300">REFRESH 5M</option></select>
+  <div class="stat"><span>MKT <b id="mkt">—</b></span><span>NEXT <b id="next">—</b></span><span>FMP <b id="calls">0</b>/250</span><span>CHAIN CR <b id="mdc">—</b></span><span><b id="clock"></b></span></div>
+</div>
+<nav class="fk" id="fk"><a href="#p-quote"><b>1</b>QUOTE</a><a href="#p-pnl"><b>2</b>P&amp;L</a><a href="#p-chart"><b>3</b>CHART</a><a href="#p-chain"><b>4</b>CHAIN</a><a href="#p-legs"><b>5</b>LEGS</a><a href="#p-risk"><b>6</b>RISK</a><a href="#p-scen"><b>7</b>SCENARIO</a><a href="#p-alrt"><b>8</b>ALERTS</a><a href="#p-hist"><b>9</b>HISTORY</a><a href="#p-log"><b>0</b>TRADE LOG</a></nav>
+<style>
+.tabs{display:flex;gap:4px;padding:4px 6px;background:#050505;border-bottom:1px solid var(--line);overflow-x:auto;align-items:stretch}
+.tab{flex:none;display:flex;align-items:center;gap:8px;background:#121212;border:1px solid var(--line);padding:3px 4px 3px 10px;min-height:36px;cursor:pointer;font-size:12px;max-width:320px}
+.tab:hover{background:#1a1a1a}.tab.on{border-color:var(--amb);background:#1a1206}
+.tab .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tab .pl{white-space:nowrap}.tab .old{opacity:.6}
+.tab button{padding:0 7px;min-height:26px;font-size:12px;background:transparent;color:var(--dim)}.tab button:hover{background:#333;color:var(--txt)}
+.tab button.warn{background:var(--dn);color:#000}
+.tab input{min-height:26px;padding:2px 6px;width:190px;font-size:12px}
+.tabs .newt{flex:none;min-height:36px;font-size:12px}
+.tabs .lbl{flex:none;align-self:center;font-size:11px;color:var(--amb);padding:0 6px 0 2px}
+</style>
+<nav class="tabs" id="tabs" aria-label="Saved trades"></nav>
+<div id="msg" style="padding:6px 10px;font-size:12px" class="dim">Type a ticker above and press Enter. Price data: Financial Modeling Prep. Keys: / ticker · 1–9, 0 panels · [ ] previous / next trade tab.</div>
+
+<style>
+.g{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;padding:0 6px 6px}
+.p{background:var(--pan);border:1px solid var(--line);grid-column:span 12;scroll-margin-top:8px}
+.p>h2{margin:0;font-size:12px;font-weight:600;background:#1a1206;color:var(--amb);padding:4px 8px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;text-transform:uppercase}
+.p>h2 span{color:var(--dim);font-weight:400}
+.b{padding:8px}
+.s4{grid-column:span 4}.s5{grid-column:span 5}.s7{grid-column:span 7}.s8{grid-column:span 8}
+@media(max-width:1000px){.s4{grid-column:span 6}.s5,.s7{grid-column:span 12}}
+@media(max-width:820px){.s4,.s8{grid-column:span 12}}
+.big{font-size:clamp(30px,4vw,44px);font-weight:600;line-height:1.05}
+.kv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:13px}.kv dt{color:var(--dim)}.kv dd{margin:0;text-align:right}
+.flash{animation:fl 1s 3}@keyframes fl{50%{background:#3a1a00}}
+</style>
+<main class="g" id="main" hidden>
+  <section class="p s4" id="p-quote"><h2>Quote <span id="qex"></span></h2><div class="b">
+    <div class="dim" id="qname"></div><div class="big num" id="qpx"></div><div class="num" id="qch" style="font-size:16px;margin:2px 0 8px"></div>
+    <dl class="kv num" id="qkv"></dl><div class="dim" id="qtime" style="font-size:12px;margin-top:6px"></div></div></section>
+
+  <section class="p s4" id="p-pnl"><h2>Position P&amp;L <span>live, from your Greeks</span></h2><div class="b">
+    <div class="big num" id="live">—</div><div class="dim" id="liveSub" style="margin-bottom:8px"></div>
+    <dl class="kv num" id="pkv"></dl></div></section>
+
+  <section class="p s4" id="p-attr"><h2>P&amp;L attribution <span>since entry</span></h2><div class="b" id="attr"></div></section>
+
+  <style>
+  .fig{position:relative;min-height:360px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+  #tip{position:absolute;pointer-events:none;background:var(--amb);color:#000;font-size:12px;padding:3px 6px;display:none;white-space:nowrap}
+  .lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--dim);margin-top:4px}.lg i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px}
+  .ctl label{display:block;font-size:12px;color:var(--dim);margin-bottom:12px;text-transform:uppercase}.ctl output{float:right;color:var(--amb)}
+  .ctl input[type=range]{padding:0;border:0;min-height:28px;background:none;accent-color:var(--amb)}
+  </style>
+  <section class="p s8" id="p-chart"><h2>P&amp;L by stock price <span>expiry exact · date line uses your IV</span></h2><div class="b">
+    <div class="fig"><svg id="svg"></svg><div id="tip"></div></div>
+    <div class="lg"><span><i style="background:var(--txt)"></i>Expiry</span><span><i style="background:var(--amb)"></i>Chosen date</span><span><i style="background:var(--cy)"></i>Live price</span><span><i style="background:#1d2a33;height:10px"></i>±1σ expected move</span><span>○ breakeven</span></div></div></section>
+  <section class="p s4"><h2>What-if</h2><div class="b ctl">
+    <label>Days forward <output id="hO"></output><input id="h" type="range" min="0" max="30" value="0"></label>
+    <label>IV change (vol pts) <output id="vO"></output><input id="v" type="range" min="-30" max="30" value="0"></label>
+    <label>Chart range ±% <output id="rO"></output><input id="rg" type="range" min="5" max="80" value="25"></label>
+    <button id="reset" style="width:100%">Reset</button>
+    <h3 style="font-size:12px;color:var(--amb);margin:16px 0 4px;font-weight:600">NET GREEKS ($)</h3><dl class="kv num" id="ng"></dl></div></section>
+
+  <style>
+  .chn{display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin-bottom:8px}.chn label{display:grid;font-size:11px;color:var(--dim);text-transform:uppercase}
+  #chain td,#chain th{padding:3px 5px;font-size:13px}#chain thead th{position:sticky;top:0;background:#0a0a0a;z-index:1}#chain .k{text-align:center;color:var(--amb);font-weight:600;background:#140e04}
+  #chain .itm{background:#0f1a14}#chain tr.atm .k{background:var(--amb);color:#000}
+  #chain button{padding:1px 6px;min-height:26px;font-size:11px}#chain .b{color:var(--up)}#chain .sl{color:var(--dn)}
+  @media(max-width:820px){#chain button{min-height:36px}}
+  </style>
+  <section class="p" id="p-chain"><h2>Option chain <span id="chSub">MarketData.app</span></h2><div class="b">
+    <div class="chn"><label>Expiry<select id="chExp" style="min-width:190px"><option value="">Load expiries first</option></select></label>
+      <label>Strikes near money<select id="chN"><option>6</option><option selected>10</option><option>16</option><option>24</option><option>30</option><option>40</option><option>50</option><option>75</option><option>100</option></select></label>
+      <label>Data mode<select id="chMode"><option value="cached" selected>Cached · 1 credit/load</option><option value="live">Live/delayed · 1 credit/contract</option></select></label>
+      <button id="chExpBtn">Expiries</button><button id="chLoad" class="go">Load chain</button><button id="remark">Re-mark my legs</button></div>
+    <div id="chMsg" class="dim" style="font-size:12px;margin-bottom:6px">Pick an expiry and load the chain. B = buy (long), S = sell (short): the contract is added to your legs with its mid price, IV and Greeks.</div>
+    <div class="scroll" id="chWrap" style="max-height:560px;overflow-y:auto"><table id="chain"></table></div></div></section>
+
+  <style>
+  .legs input,.legs select{min-width:72px;padding:4px 6px}.legs .w{min-width:132px}.legs td{padding:3px 2px}.legs .gk input{color:var(--cy)}
+  .tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+  </style>
+  <section class="p" id="p-legs"><h2>Option legs <span>per share, as your broker shows them</span></h2><div class="b">
+    <div class="scroll"><table class="legs"><thead><tr><th>Type</th><th>Side</th><th>Qty</th><th>Strike</th><th>Expiry</th><th title="Premium per share you paid (long) or received (short)">Premium</th><th title="Stock price when you opened the leg">Spot @ entry</th><th>Entry date</th><th>IV %</th><th>Delta</th><th>Gamma</th><th>Theta/d</th><th>Vega</th><th>DTE</th><th title="Live price minus spot at entry">Spot move</th><th title="● = anchored to the latest chain quote">Est px</th><th>P&amp;L</th><th></th></tr></thead><tbody id="legs"></tbody></table></div>
+    <div class="tools"><button id="add">+ Add leg</button><button id="closeAll" title="Close every open leg in this tab and log it">Close trade</button><button id="pasteBtn" class="go" title="Paste a screenshot from your clipboard (Ctrl+V / ⌘V also works anywhere on the page)">Paste screenshot</button><button id="shotBtn">Import file</button><input id="shotIn" type="file" accept="image/*" multiple hidden><button id="exp">Export</button><label class="dim" style="display:flex;align-items:center;gap:6px;font-size:12px">IMPORT<input id="imp" type="file" accept=".json,application/json" style="width:auto"></label>
+      <span class="dim" style="font-size:12px;margin-left:auto">RATE % <input id="rate" type="number" step="0.1" style="width:70px;display:inline-block"> DIV % <input id="div" type="number" step="0.1" style="width:70px;display:inline-block"> MULT <input id="mult" type="number" style="width:70px;display:inline-block"></span></div>
+    <p class="dim" style="font-size:12px;margin:8px 0 0">Premium = what you paid per share. Spot @ entry = stock price when you opened the leg. Live P&amp;L per share = delta × spot move + ½ × gamma × move² + theta × days held (+ vega × IV change), times contracts × 100. Leave a Greek blank and it is worked out from your IV, or from the premium if IV is blank too (grey figure in the box). Delta signs are fixed for you: calls positive, puts negative.</p></div></section>
+
+  <p class="dim" style="font-size:12px;margin:-2px 0 0;grid-column:span 12">Quickest way: snip the option on screen (Windows: Win+Shift+S · Mac: ⌘+Ctrl+Shift+4), then press Ctrl+V / ⌘V anywhere on this page or click Paste screenshot. You can also drop an image file onto the page.</p>
+  <section class="p s5" id="p-risk"><h2>Risk monitor</h2><div class="b" id="risk" style="font-size:13px"></div></section>
+  <section class="p s7" id="p-scen"><h2>Scenario grid <span>your IV ± what-if</span></h2><div class="b scroll"><table id="grid"></table></div></section>
+
+  <section class="p s5" id="p-alrt"><h2>Alerts <span id="aCount"></span></h2><div class="b">
+    <form id="aF" style="display:flex;gap:6px;flex-wrap:wrap"><select id="aK" style="flex:1 1 150px"><option value="px>">Price above</option><option value="px<">Price below</option><option value="pl>">P&amp;L above</option><option value="pl<">P&amp;L below</option></select><input id="aV" type="number" step="0.01" placeholder="Level" style="flex:1 1 90px" required><button type="submit">Add</button></form>
+    <table style="margin-top:8px"><tbody id="aL"></tbody></table><p class="dim" style="font-size:12px;margin:6px 0 0">Checked on every price refresh. Triggers flash, a beep and a browser notification if allowed.</p></div></section>
+  <section class="p s7" id="p-hist"><h2>Intraday P&amp;L history <span id="hsub"></span></h2><div class="b"><div class="fig" style="min-height:200px"><svg id="hsvg"></svg></div></div></section>
+  <style>
+  #logT td,#logT th{font-size:13px;padding:4px 6px}#logT td.nt{text-align:left;color:var(--dim);max-width:220px;white-space:normal}
+  #logT button{padding:1px 7px;min-height:26px;font-size:11px}#logT button.warn{background:var(--dn);color:#000}
+  #logT input[type=checkbox]{width:18px;min-height:18px}#logT tr.gh td{background:#120d04;border-top:1px solid #3a2a10}#logT tr.gc td{background:#070707;font-size:12px}#logT tr.gc td:nth-child(3){padding-left:26px}
+  #logT .tg{background:none;color:var(--amb);padding:0 4px;min-height:22px}
+  .lsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:8px}
+  .lsum div{background:var(--pan);padding:6px 8px}.lsum span{display:block;font-size:11px;color:var(--dim);text-transform:uppercase}.lsum b{font-size:17px}
+  </style>
+  <section class="p" id="p-log"><h2>Trade log <span>closed positions · realised P&amp;L</span></h2><div class="b">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><select id="logF" style="width:auto"><option value="all">All trades</option><option value="sym">This ticker</option><option value="tab">This tab</option></select><button id="logCsv">Export CSV</button><span style="display:flex;gap:6px;align-items:center;margin-left:auto"><input id="logPairName" placeholder="Name (optional)" style="width:190px"><button id="logPair" disabled title="Tick two or more rows, then pair them into one trade">Pair selected</button></span></div>
+    <div class="dim" style="font-size:12px;margin:-2px 0 8px">Tick rows and press <b class="amb">Pair selected</b> to combine legs (e.g. a straddle) into one trade. ▸ shows the legs inside a pair. Reopen puts logged legs back into their tab.</div>
+    <div class="lsum num" id="logSum"></div><div class="scroll"><table id="logT"></table></div></div></section>
+</main>
+
+<style>
+dialog#closeD{background:#0a0a0a;color:var(--txt);border:1px solid var(--amb);padding:0;width:min(860px,96vw);max-height:94vh}
+dialog#closeD::backdrop{background:rgba(0,0,0,.75)}
+#closeD .cg{padding:10px;overflow:auto;max-height:calc(94vh - 40px)}
+#closeD table td,#closeD table th{font-size:13px;padding:4px}#closeD input{padding:4px 6px;min-height:32px}
+#closeD .row2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
+#closeD label.f{display:grid;gap:2px;font-size:11px;color:var(--dim);text-transform:uppercase}
+</style>
+<dialog id="closeD" aria-labelledby="cdH"><h2 id="cdH" style="margin:0;font-size:12px;background:#1a1206;color:var(--amb);padding:6px 10px">CLOSE POSITION &amp; LOG TRADE <span class="dim" id="cdSub"></span></h2>
+  <form id="cdF" method="dialog" novalidate class="cg">
+    <div class="scroll"><table><thead><tr><th>Close</th><th style="text-align:left">Leg</th><th>Open qty</th><th>Qty to close</th><th>Entry</th><th>Exit price</th><th>Est now</th><th>P&amp;L</th></tr></thead><tbody id="cdRows"></tbody></table></div>
+    <div class="row2"><label class="f">Close date<input type="date" id="cdDate"></label><label class="f">Stock price at close<input type="number" step="any" id="cdSpot"></label><label class="f">Fees & commissions ($ total)<input type="number" step="any" id="cdFees" value="0"></label><label class="f" style="grid-column:span 2">Note<input id="cdNote" placeholder="e.g. took profit before earnings"></label></div>
+    <div id="cdGrpW" style="display:none;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding:8px;border:1px solid #3a2a10;background:#120d04"><label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="cdGrp" checked style="width:18px;min-height:18px"> Log as one combined trade</label><input id="cdGrpName" style="flex:1 1 200px" placeholder="Name"></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="margin-right:auto">Realised P&amp;L: <b id="cdTot" class="num" style="font-size:20px">—</b></div><button type="button" id="cdCancel">Cancel</button><button type="submit" class="go">Log &amp; close</button></div>
+    <p class="dim" style="font-size:12px;margin:8px 0 0">Exit price is per share: what you sold to close at (or bought back at, for a short). Prefilled with the tool's current estimate, or the value at expiry for expired options. Partly closing leaves the rest open.</p>
+  </form></dialog>
+
+<style>
+dialog#shot{background:#0a0a0a;color:var(--txt);border:1px solid var(--amb);padding:0;width:min(1000px,96vw);max-height:94vh}
+dialog#shot::backdrop{background:rgba(0,0,0,.75)}
+.shg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:12px;padding:10px;overflow:auto;max-height:calc(94vh - 40px)}
+@media(max-width:760px){.shg{grid-template-columns:minmax(0,1fr)}}
+.shg img{width:100%;max-height:60vh;object-fit:contain;background:#000;border:1px solid var(--line)}
+.shf{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.shf label{display:grid;gap:2px;font-size:11px;color:var(--dim);text-transform:uppercase}
+.shf .miss input,.shf .miss select{border-color:var(--dn)}.shf .got input,.shf .got select{border-color:#2f5d43}
+#shBar{height:4px;background:#161616;margin:6px 0}#shBar i{display:block;height:100%;width:0;background:var(--amb);transition:width .2s}
+#shText{white-space:pre-wrap;font-size:11px;color:var(--dim);max-height:180px;overflow:auto;background:#000;padding:6px;border:1px solid var(--line)}
+</style>
+<dialog id="shot" aria-labelledby="shH"><h2 id="shH" style="margin:0;font-size:12px;background:#1a1206;color:var(--amb);padding:6px 10px;display:flex;justify-content:space-between">IMPORT OPTION FROM SCREENSHOT <span id="shQ" class="dim"></span></h2>
+  <div class="shg"><div><img id="shImg" alt="Your screenshot"><div id="shBar"><i></i></div><div id="shStat" class="dim" style="font-size:12px"></div>
+    <details style="margin-top:6px"><summary class="dim" style="font-size:12px;cursor:pointer">Text read from the image</summary><div id="shText"></div></details></div>
+  <form id="shF" method="dialog" novalidate><div id="shRowW" hidden style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><label style="display:grid;gap:2px;font-size:11px;color:var(--dim);flex:2 1 240px">ROW IN SCREENSHOT<select id="shRow"></select></label><label style="display:grid;gap:2px;font-size:11px;color:var(--dim);flex:1 1 120px">PREMIUM FROM<select id="shPx"><option value="last" selected>Last</option><option value="ask">Ask</option><option value="mid">Mid</option><option value="bid">Bid</option></select></label></div><div class="shf" id="shFields"></div>
+    <p class="dim" style="font-size:12px">Green = read from the screenshot, red = not found. Check every value before adding. If you fill in <b class="amb">Option price now</b> (Last/Mark), P&amp;L starts from it and the Greeks move it with the live stock price; otherwise set <b class="amb">Spot @ entry</b> to the stock price when you bought.</p>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center"><button type="button" id="shSkip" style="margin-right:auto">Cancel</button><button type="submit" id="shAddNew" data-dest="new">Add as new tab</button><button type="submit" class="go" id="shAdd" data-dest="cur">Add to this trade</button></div><div id="shDestNote" class="dim" style="font-size:12px;margin-top:6px;text-align:right"></div></form></div></dialog>
+
+<script>
+{
+const MDKEY='U2U3bDhadFJaN1l3N3ktNWVST2xad2VPcEhJbVlQYjdZYnVseEFUNWtfaz0';
+const KEY='3URryNYomrF4STDsjWcuROvHcpZp4vEE';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const erf=x=>{const s=Math.sign(x);x=Math.abs(x);const t=1/(1+0.3275911*x);return s*(1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x))};
+const N=x=>0.5*(1+erf(x/Math.SQRT2));
+function d1(S,K,T,v,r,q){return(Math.log(S/K)+(r-q+v*v/2)*T)/(v*Math.sqrt(T))}
+function bs(c,S,K,T,v,r,q){if(T<=1e-9||v<=0)return Math.max(c?S-K:K-S,0);const a=d1(S,K,T,v,r,q),b=a-v*Math.sqrt(T);
+  return c?S*Math.exp(-q*T)*N(a)-K*Math.exp(-r*T)*N(b):K*Math.exp(-r*T)*N(-b)-S*Math.exp(-q*T)*N(-a)}
+function bsG(c,S,K,T,v,r,q){if(!(S>0&&K>0)||T<=1e-9||v<=0)return{d:c?(S>K?1:0):(S<K?-1:0),g:0,t:0,v:0};const sq=Math.sqrt(T),a=d1(S,K,T,v,r,q),b=a-v*sq,eq=Math.exp(-q*T),er=Math.exp(-r*T),pdf=Math.exp(-a*a/2)/Math.sqrt(2*Math.PI);
+  const g=eq*pdf/(S*v*sq),vg=S*eq*pdf*sq/100,th=c?(-S*eq*pdf*v/(2*sq)-r*K*er*N(b)+q*S*eq*N(a))/365:(-S*eq*pdf*v/(2*sq)+r*K*er*N(-b)-q*S*eq*N(-a))/365;
+  return{d:c?eq*N(a):eq*(N(a)-1),g,t:th,v:vg}}
+function bsDelta(c,S,K,T,v,r,q){if(T<=1e-9||v<=0)return c?(S>K?1:0):(S<K?-1:0);const e=Math.exp(-q*T)*N(d1(S,K,T,v,r,q));return c?e:e-Math.exp(-q*T)}
+const pad=n=>String(n).padStart(2,'0'),ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>ymd(new Date()),plusDays=n=>{const d=new Date();d.setDate(d.getDate()+n);return ymd(d)};
+const fm=(x,d=0)=>(+(+x).toFixed(d)<0?'−':'')+'$'+Math.abs(x).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const fp=(x,d=0)=>(+(+x).toFixed(d)>0?'+':'')+fm(x,d),cls=x=>x>0.5?'up':x<-0.5?'dn':'';
+const n0=x=>+x||0;
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+let db=ls.get('optTerm');if(!db||!db.tickers)db={tickers:{},alerts:{},r:4.5,q:0,mult:100,last:''};db.alerts=db.alerts||{};
+const old=ls.get('optTracker');if(old&&old.tickers&&!Object.keys(db.tickers).length){db.tickers=old.tickers;db.last=old.last||''}
+/* saved trades: each tab = one ticker + its legs */
+const uid=()=>'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const newTrade=(s,name)=>({id:uid(),name:name||`${s} trade`,auto:!name,sym:s,legs:[],created:Date.now(),updated:Date.now(),last:null});
+if(!Array.isArray(db.trades)){db.trades=[];for(const[s,v]of Object.entries(db.tickers||{})){const lg=(v&&v.legs||[]).filter(l=>+l.K>0&&(+l.entry||+l.d));if(lg.length){const t=newTrade(s);t.legs=lg;db.trades.push(t)}}
+  const pick=db.trades.find(t=>t.sym===db.last)||db.trades[0];db.active=pick?pick.id:null}
+const activeTrade=()=>db.trades.find(t=>t.id===db.active);
+function syncT(){const t=activeTrade();if(t&&sym&&t.sym===sym){t.legs=legs;t.updated=Date.now();if(t.auto)t.name=autoName(t)}}
+const save=()=>{syncT();ls.set('optTerm',db);drawTabs()};
+let sym='',spot=0,legs=[],timer=null,nextAt=0,h=0,dv=0,rg=25,actx=null;
+
+/* status bar */
+const calls=()=>{const c=ls.get('fmpCalls');return c&&c.d===today()?c.n:0};
+const bump=()=>{ls.set('fmpCalls',{d:today(),n:calls()+1});$('calls').textContent=calls()};
+function mkt(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+  const m=+p.hour*60+ +p.minute,wk=!['Sat','Sun'].includes(p.weekday);return wk&&m>=570&&m<960}
+setInterval(()=>{$('clock').textContent=new Date().toLocaleTimeString();const o=mkt();$('mkt').textContent=o?'OPEN':'CLOSED';$('mkt').className=o?'up':'dn';
+  $('next').textContent=nextAt?Math.max(0,Math.ceil((nextAt-Date.now())/1000))+'s':'—'},1000);
+$('calls').textContent=calls();
+$('tk').innerHTML='AAPL MSFT NVDA AMZN GOOGL META TSLA AMD NFLX AVGO JPM SPY QQQ'.split(' ').map(t=>`<option value="${t}">`).join('');
+
+/* data */
+async function fetchQuote(s){
+  $('msg').textContent='LOADING '+s+'…';$('msg').className='amb';
+  try{bump();const r=await fetch(`https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(s)}&apikey=${KEY}`);
+    let j=null;try{j=await r.json()}catch(e){}
+    if(!r.ok||(j&&!Array.isArray(j))){const m=j&&(j['Error Message']||j.message||j.error);throw new Error(m?String(m):'HTTP '+r.status)}
+    const q=(j||[])[0];if(!q||!(+q.price>0))throw new Error('No quote found for '+s+'. Check the ticker.');
+    $('msg').textContent='';return q}
+  catch(e){$('msg').className='dn';$('msg').textContent='ERROR '+s+': '+e.message+(e.message==='Failed to fetch'?' — open the downloaded file in your browser; the hosted page cannot reach outside sites.':'');return null}
+}
+function showQuote(q){
+  spot=+q.price;$('qname').textContent=q.name||sym;$('qex').textContent=sym+(q.exchange?' · '+q.exchange:'');
+  $('qpx').textContent=spot.toFixed(2);const ch=+q.change||0,cp=+(q.changePercentage??q.changesPercentage)||0;
+  $('qch').textContent=`${ch>=0?'▲ +':'▼ −'}${Math.abs(ch).toFixed(2)}  ${cp>=0?'+':'−'}${Math.abs(cp).toFixed(2)}%`;$('qch').className='num '+(ch>=0?'up':'dn');
+  const kv=[['Open',q.open],['Prev close',q.previousClose],['Day low',q.dayLow],['Day high',q.dayHigh],['52w low',q.yearLow],['52w high',q.yearHigh],['Volume',q.volume!=null?(+q.volume).toLocaleString('en-US'):null],['50d avg',q.priceAvg50]];
+  $('qkv').innerHTML=kv.filter(x=>x[1]!=null&&x[1]!=='').map(([a,b])=>`<dt>${a}</dt><dd>${esc(typeof b==='number'?b.toFixed(2):b)}</dd>`).join('');
+  $('qtime').textContent='Price time '+(q.timestamp?new Date(q.timestamp*1000):new Date()).toLocaleString()+' · fetched '+new Date().toLocaleTimeString();
+}
+async function load(){
+  const s=$('sym').value.trim().toUpperCase();if(!s)return;
+  const q=await fetchQuote(s);if(!q)return;
+  const same=s===sym;syncT();sym=s;db.last=s;showQuote(q);
+  let t=activeTrade();if(!t||t.sym!==s){t=db.trades.filter(x=>x.sym===s).sort((a,b)=>b.updated-a.updated)[0];if(!t){t=newTrade(s);db.trades.push(t)}db.active=t.id}
+  legs=t.legs;if(!legs.length)legs.push(blank());$('main').hidden=false;drawLegs();drawAlerts();render();record();schedule();save();if(!same){chain=null;$('chain').innerHTML='';$('chSub').textContent='MarketData.app';loadExp()}
+}
+async function refresh(){if(!sym)return;nextAt=Date.now()+ +$('every').value*1000;const q=await fetchQuote(sym);if(q){showQuote(q);render();record();checkAlerts()}}
+function schedule(){clearInterval(timer);const s=+$('every').value;nextAt=0;if(s&&sym){nextAt=Date.now()+s*1000;timer=setInterval(refresh,s*1000)}}
+$('cmdF').onsubmit=e=>{e.preventDefault();if(!actx)try{actx=new AudioContext()}catch(_){}load()};
+$('every').onchange=schedule;
+
+/* legs */
+const blank=()=>({type:'C',side:1,qty:1,K:Math.round(spot),exp:plusDays(30),entry:'',iv:'',d:'',g:'',t:'',v:'',ref:+spot.toFixed(2),edate:today(),at:Date.now()});
+const F=[['qty',1],['K',0.5],['exp','date'],['entry',0.01],['ref',0.01],['edate','date'],['iv',0.1],['d',0.01,1],['g',0.001,1],['t',0.01,1],['v',0.01,1]];
+function drawLegs(){
+  $('legs').innerHTML=legs.map((l,i)=>`<tr data-i="${i}"><td><select data-f="type" aria-label="Type"><option value="C"${l.type==='C'?' selected':''}>CALL</option><option value="P"${l.type==='P'?' selected':''}>PUT</option></select></td>
+  <td><select data-f="side" aria-label="Side"><option value="1"${l.side>0?' selected':''}>LONG</option><option value="-1"${l.side<0?' selected':''}>SHORT</option></select></td>
+  ${F.map(([k,st,gk])=>`<td${gk?' class="gk"':''}><input data-f="${k}" aria-label="${k}" ${st==='date'?'type="date" class="w"':`type="number" step="${st}"`} value="${esc(l[k]??'')}"></td>`).join('')}
+  <td class="num dte"></td><td class="num mv"></td><td class="num est"></td><td class="num pl"></td><td style="white-space:nowrap"><button data-close="${i}" aria-label="Close and log this leg" title="Sell/buy to close and log it" style="padding:4px 8px">Close</button> <button data-del="${i}" aria-label="Remove leg" title="Delete without logging" style="padding:4px 8px">×</button></td></tr>`).join('');
+}
+$('legs').addEventListener('input',e=>{const f=e.target.dataset.f;if(!f)return;const l=legs[e.target.closest('tr').dataset.i],v=e.target.value;
+  l[f]=(f==='type'||f==='exp'||f==='edate')?v:(v===''?'':+v);if(f==='edate'&&v!==today())l.at=null;delete l.mk;if(['type','K','exp'].includes(f))delete l.osym;save();render()});
+$('legs').addEventListener('click',e=>{if(e.target.dataset.close!=null){openClose([+e.target.dataset.close]);return}const d=e.target.dataset.del;if(d==null)return;legs.splice(+d,1);drawLegs();save();render()});
+$('add').onclick=()=>{legs.push(blank());drawLegs();save();render()};
+[['rate','r'],['div','q'],['mult','mult']].forEach(([id,k])=>{$(id).value=db[k];$(id).oninput=e=>{db[k]=+e.target.value;save();render()}});
+$('exp').onclick=()=>{save();const t=activeTrade(),b=new Blob([JSON.stringify({name:t&&!t.auto?t.name:undefined,sym,legs,alerts:db.alerts[sym]||[]},null,2)],{type:'application/json'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(b);a.download=`${(t?t.name:sym).replace(/[^A-Za-z0-9 _.-]+/g,'').trim()||sym} ${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$('imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!Array.isArray(j.legs))throw 0;
+  const t=newTrade(j.sym||sym,j.name);t.legs=j.legs;db.trades.push(t);if(Array.isArray(j.alerts))db.alerts[t.sym]=j.alerts;await switchTrade(t.id);$('msg').className='up';$('msg').textContent='Imported '+t.legs.length+' legs into a new tab.'}
+  catch(_){$('msg').className='dn';$('msg').textContent='That file is not a positions export.'}e.target.value=''};
+
+/* maths */
+const daysTo=l=>Math.max((Date.parse(l.exp+'T21:00:00Z')-Date.now())/864e5,0);
+const daysHeld=l=>Math.max((Date.now()-entryMs(l))/864e5,0);
+const refOf=l=>n0(l.ref)||spot;
+const entryMs=l=>l.at&&ymd(new Date(l.at))===l.edate?l.at:Date.parse((l.edate||today())+'T14:30:00Z');
+const has=x=>x!==''&&x!=null&&isFinite(+x);
+// effective Greeks per share: yours where entered, else Black-Scholes from your IV (or the IV implied by your premium); signs normalised
+function eff(l){const c=l.type==='C',S=refOf(l),K=n0(l.K),T=Math.max((Date.parse(l.exp+'T21:00:00Z')-entryMs(l))/864e5,0)/365,r=db.r/100,q=db.q/100;
+  let iv=n0(l.iv)/100,ivSrc='you';
+  if(!(iv>0)&&n0(l.entry)>0&&T>0){let lo=.005,hi=5;for(let i=0;i<60;i++){const m=(lo+hi)/2;bs(c,S,K,T,m,r,q)>n0(l.entry)?hi=m:lo=m}iv=(lo+hi)/2;ivSrc='premium';if(iv<.006||iv>4.99){iv=0;ivSrc='none'}}
+  const M=iv>0?bsG(c,S,K,T,iv,r,q):{d:0,g:0,t:0,v:0},src={},o={};
+  for(const k of['d','g','t','v']){if(has(l[k])&&+l[k]!==0){o[k]=+l[k];src[k]='you'}else{o[k]=M[k];src[k]=iv>0?'model':'none'}}
+  const flip=src.d==='you'&&(c?o.d<0:o.d>0);
+  o.d=c?Math.abs(o.d):-Math.abs(o.d);o.g=Math.abs(o.g);o.v=Math.abs(o.v);if(src.t==='you')o.t=-Math.abs(o.t);
+  return{...o,M,src,flip,iv,ivSrc}}
+const mul=l=>l.side*n0(l.qty)*db.mult,ok=l=>n0(l.qty)>0&&n0(l.K)>0&&l.exp,L=()=>legs.filter(ok);
+function markPx(l){const k=l.mk,dS=spot-k.S,dt=Math.max((Date.now()-k.at)/864e5,0);return Math.max(k.px+k.d*dS+.5*k.g*dS*dS+k.t*dt+k.v*dv,0)}
+function parts(l){const e=eff(l),dS=spot-refOf(l),m=mul(l),a={d:e.d*dS,g:.5*e.g*dS*dS,t:e.t*daysHeld(l),v:e.v*dv};
+  const raw=n0(l.entry)+a.d+a.g+a.t+a.v;let px=Math.max(raw,0);if(l.mk)px=markPx(l);
+  return{px,d:m*a.d,g:m*a.g,t:m*a.t,v:m*a.v,o:m*(px-raw),pl:m*(px-n0(l.entry)),mk:!!l.mk}}
+const modelPx=(l,S,hh)=>bs(l.type==='C',S,n0(l.K),Math.max(daysTo(l)-hh,0)/365,Math.max(n0(l.iv)+dv,0.1)/100,db.r/100,db.q/100);
+const pnlAt=(S,hh)=>L().reduce((a,l)=>a+mul(l)*(modelPx(l,S,hh)-n0(l.entry)),0);
+const minT=()=>L().length?Math.min(...L().map(daysTo)):0;
+const livePnl=()=>L().reduce((a,l)=>a+parts(l).pl,0);
+function stats(){
+  const T=minT(),pts=[];for(let i=0;i<=2400;i++){const S=spot*(0.002+i*4/2400);pts.push([S,pnlAt(S,T)])}
+  L().forEach(l=>pts.push([n0(l.K),pnlAt(n0(l.K),T)]));pts.sort((a,b)=>a[0]-b[0]);
+  const be=[];for(let i=1;i<pts.length;i++){const[a,pa]=pts[i-1],[b,pb]=pts[i];if((pa<0)!==(pb<0)&&pa!==pb)be.push(a+(b-a)*(-pa)/(pb-pa))}
+  const ys=pts.map(p=>p[1]),sl=(pts.at(-1)[1]-pts.at(-2)[1])/(pts.at(-1)[0]-pts.at(-2)[0]);
+  const ivs=L().map(l=>n0(l.iv)).filter(x=>x>0),iv=Math.max(((ivs.length?ivs.reduce((a,b)=>a+b)/ivs.length:30)+dv)/100,0.001),t=T/365,sd=iv*Math.sqrt(t);
+  let pop=0;if(t>0){const mu=(db.r-db.q)/100*t-sd*sd/2,cdf=x=>N((Math.log(x/spot)-mu)/sd),lo=spot*Math.exp(mu-6*sd),hi=spot*Math.exp(mu+6*sd);let pa=cdf(lo);
+    for(let i=1;i<=800;i++){const a=lo+(hi-lo)*(i-1)/800,b=lo+(hi-lo)*i/800,pb=cdf(b);if(pnlAt((a+b)/2,T)>0)pop+=pb-pa;pa=pb}}
+  return{T,be,mx:Math.max(...ys),mn:Math.min(...ys),up:sl>1e-6,dn:sl<-1e-6,pop,iv,sd,lo1:spot*Math.exp(-sd),hi1:spot*Math.exp(sd)};
+}
+function greeks(){return L().map(l=>{const m=mul(l);if(l.mk){const k=l.mk,dS=spot-k.S;return{d:m*(k.d+k.g*dS),g:m*k.g,t:m*k.t,v:m*k.v}}const e=eff(l),dS=spot-refOf(l);return{d:m*(e.d+e.g*dS),g:m*e.g,t:m*e.t,v:m*e.v}}).reduce((a,g)=>({d:a.d+g.d,g:a.g+g.g,t:a.t+g.t,v:a.v+g.v}),{d:0,g:0,t:0,v:0})}
+
+/* render */
+function render(){
+  if(!sym)return;
+  [...$('legs').rows].forEach((r,i)=>{const l=legs[i];if(!ok(l)){r.querySelector('.dte').textContent=r.querySelector('.mv').textContent=r.querySelector('.est').textContent=r.querySelector('.pl').textContent='';return}
+    const p=parts(l),e=eff(l),mv=spot-refOf(l);r.querySelector('.dte').textContent=daysTo(l).toFixed(1);const mc=r.querySelector('.mv');mc.textContent=(mv>=0?'+':'')+mv.toFixed(2);mc.className='num mv '+(mv>0?'up':mv<0?'dn':'');
+    const dp={d:4,g:4,t:4,v:4};for(const k of['d','g','t','v']){const inp=r.querySelector(`[data-f="${k}"]`);if(inp)inp.placeholder=e.src[k]==='model'?(k==='d'?e.d:e.M[k]).toFixed(dp[k]):''}
+    const ivi=r.querySelector('[data-f="iv"]');if(ivi)ivi.placeholder=e.ivSrc==='premium'?(e.iv*100).toFixed(1):'';r.querySelector('.est').textContent=p.px.toFixed(2)+(p.mk?' ●':'');const c=r.querySelector('.pl');c.textContent=fp(p.pl);c.className='num pl '+cls(p.pl)});
+  if(!L().length){const R=realised(db.active);if(R.n){$('live').textContent=fp(R.pnl);$('live').className='big num '+cls(R.pnl);$('liveSub').textContent=`Closed · realised on ${R.n} logged leg${R.n>1?'s':''}`}else{$('live').textContent='—';$('liveSub').textContent='Enter a leg with contracts, strike and expiry.'}$('pkv').innerHTML='';drawTabs();drawLog();return}
+  const live=livePnl(),model=pnlAt(spot,0),E=stats(),G=greeks(),cost=L().reduce((a,l)=>a+mul(l)*n0(l.entry),0);
+  $('live').textContent=fp(live);$('live').className='big num '+cls(live);
+  $('liveSub').textContent=cost?`${(live/Math.abs(cost)*100).toFixed(1)}% of ${cost>0?'premium paid':'premium received'}`:'';
+  document.title=`${sym} ${spot.toFixed(2)} | P&L ${fp(live)}`;
+  const kv=[['Model P&L (your IV)',fp(model),cls(model)],[cost>=0?'Premium paid':'Premium received',fm(Math.abs(cost)),''],['Max profit @ exp',E.up?'UNLIMITED':fm(E.mx),'up'],['Max loss @ exp',E.dn?'UNLIMITED':fm(E.mn),'dn'],
+    ['Breakeven(s)',E.be.length?E.be.map(b=>b.toFixed(2)).join(' / '):'—',''],['Chance of profit',(E.pop*100).toFixed(0)+'%',''],['Days to expiry',E.T.toFixed(1),''],['1σ move to exp','±'+(spot*(Math.exp(E.sd)-1)).toFixed(2),'']];
+  {const R=realised(db.active);if(R.n)kv.push(['Realised (closed legs)',fp(R.pnl),cls(R.pnl)],['Open + realised',fp(live+R.pnl),cls(live+R.pnl)])}
+  $('pkv').innerHTML=kv.map(([a,b,c])=>`<dt>${a}</dt><dd class="${c}">${esc(b)}</dd>`).join('');
+  const A=L().map(parts).reduce((a,p)=>({d:a.d+p.d,g:a.g+p.g,t:a.t+p.t,v:a.v+p.v,o:a.o+p.o}),{d:0,g:0,t:0,v:0,o:0});
+  const rows=[['Delta (direction)',A.d],['Gamma (convexity)',A.g],['Theta (time)',A.t],['Vega (IV what-if)',A.v]];if(Math.abs(A.o)>0.5)rows.push([L().some(l=>l.mk)?'Market re-mark (chain)':'Floor at $0',A.o]);
+  const amx=Math.max(1,...rows.map(r=>Math.abs(r[1])));
+  $('attr').innerHTML=rows.map(([a,x])=>`<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between"><span class="dim">${a}</span><b class="num ${cls(x)}">${fp(x)}</b></div><div style="height:6px;background:#161616;margin-top:3px"><div style="height:100%;width:${(Math.abs(x)/amx*100).toFixed(1)}%;background:${x>=0?'var(--up)':'var(--dn)'}"></div></div></div>`).join('')+
+    `<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px"><span class="amb">TOTAL</span><b class="num ${cls(live)}">${fp(live)}</b></div><div class="dim" style="font-size:12px;margin-top:4px">Stock ${spot-n0(L()[0].ref)>=0?'+':''}${(spot-n0(L()[0].ref)).toFixed(2)} since entry of leg 1.</div>`;
+  $('ng').innerHTML=[['Delta (shares)',G.d.toFixed(1)],['$ per $1 move',fp(G.d,0)],['Gamma (Δ per $1)',G.g.toFixed(2)],['Theta / day',fp(G.t)],['Vega / vol pt',fp(G.v)]].map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
+  risk(E,G,cost);
+  const T=Math.round(E.T),days=[...new Set([0,Math.round(T/4),Math.round(T/2),Math.round(3*T/4),T])],mv=[-15,-10,-5,-2,0,2,5,10,15];
+  const cells=mv.map(m=>days.map(d=>pnlAt(spot*(1+m/100),d===T?E.T:d))),amax=Math.max(1,...cells.flat().map(Math.abs));
+  $('grid').innerHTML=`<thead><tr><th>Move</th>${days.map(d=>`<th>${d===T?'Expiry':'Day '+d}</th>`).join('')}</tr></thead><tbody>`+mv.map((m,i)=>`<tr${m===0?' style="outline:1px solid var(--amb)"':''}><td class="num amb">${m>0?'+':''}${m}% ${(spot*(1+m/100)).toFixed(2)}</td>${cells[i].map(x=>`<td class="num ${cls(x)}" style="background:color-mix(in srgb,${x>=0?'var(--up)':'var(--dn)'} ${Math.round(Math.abs(x)/amax*28)}%,transparent)">${fp(x)}</td>`).join('')}</tr>`).join('')+'</tbody>';
+  $('h').max=Math.max(1,Math.floor(E.T));if(h>E.T)h=Math.floor(E.T);$('hO').textContent=h+'d';$('vO').textContent=(dv>0?'+':'')+dv;$('rO').textContent=rg+'%';
+  const at=activeTrade();if(at)at.last={pnl:live,spot,at:Date.now()};drawTabs();drawLog();
+  draw(E,live);drawHist();
+}
+
+function risk(E,G,cost){
+  const out=[],add=(lv,t)=>out.push([lv,t]);
+  if(E.T<=7)add('dn',`Expiry in ${E.T.toFixed(1)} days: gamma and theta accelerate; P&L can swing fast.`);
+  if(E.dn)add('dn','Loss is unlimited above the upper breakeven (net short calls). Consider a long call further out to cap it.');
+  if(Math.abs(G.d)>=25)add('amb',`Directional: the position acts like ${Math.abs(G.d).toFixed(0)} shares ${G.d>0?'long':'short'} (${fm(Math.abs(G.d))} per $1 move).`);
+  else add('up',`Close to delta-neutral (${G.d.toFixed(1)} shares): P&L depends mostly on the size of the move, time and IV.`);
+  if(cost>0&&G.t<0)add('amb',`Theta costs ${fm(-G.t)} a day, ${(-G.t/cost*100).toFixed(1)}% of premium paid. Over the next 7 days: about ${fm(-G.t*7)}.`);
+  if(G.t>0)add('up',`Theta earns about ${fm(G.t)} a day while the stock stays put.`);
+  if(Math.abs(G.v)>1)add('amb',`A 5-point IV ${G.v>0?'drop':'rise'} would cost about ${fm(Math.abs(G.v)*5)} (watch earnings and IV crush).`);
+  if(E.be.length){const nb=E.be.reduce((a,b)=>Math.abs(b-spot)<Math.abs(a-spot)?b:a),pct=(nb/spot-1)*100,sdp=(Math.exp(E.sd)-1)*100;
+    add(Math.abs(pct)>sdp?'dn':'up',`Nearest breakeven ${nb.toFixed(2)} is ${pct>=0?'+':''}${pct.toFixed(1)}% away; the 1σ expected move is ±${sdp.toFixed(1)}%.`)}
+  L().forEach((l,i)=>{const lab=`Leg ${legs.indexOf(l)+1} (${l.K} ${l.type==='C'?'call':'put'})`;
+    const e=eff(l);if(e.flip)add('amb',`${lab}: you entered delta ${n0(l.d)} but a ${l.type==='C'?'call':'put'}'s delta is ${l.type==='C'?'positive':'negative'}, so ${e.d.toFixed(2)} is used.`);
+    if(['d','g','t','v'].some(k=>e.src[k]==='model'))add('dim',`${lab}: blank Greeks worked out from ${e.ivSrc==='you'?'your IV '+n0(l.iv)+'%':'the IV implied by your premium ('+(e.iv*100).toFixed(1)+'%)'}.`);
+    if(['d','g','t','v'].some(k=>e.src[k]==='none'))add('dn',`${lab}: no Greeks, IV or premium, so its P&L can't be estimated.`);
+    if(!n0(l.ref))add('dn',`${lab}: no spot at entry, so the stock move is treated as zero.`);
+    if(n0(l.d)&&n0(l.iv)>0&&daysTo(l)>0){const md=bsDelta(l.type==='C',n0(l.ref),n0(l.K),daysTo(l)/365,n0(l.iv)/100,db.r/100,db.q/100);
+      if(Math.abs(md-e.d)>0.12)add('amb',`${lab}: delta ${e.d.toFixed(2)} doesn't match IV ${n0(l.iv)}% (model delta ${md.toFixed(2)}). Check the inputs.`)}
+    if(!n0(l.entry))add('dn',`${lab}: no entry price, so P&L is measured from $0.`)});
+  const mks=L().filter(l=>l.mk);if(mks.length){const old=Math.min(...mks.map(l=>l.mk.q||l.mk.at));add('dim',`${mks.length} leg(s) start from a market price (${[...new Set(mks.map(l=>l.mk.src==='screenshot'?'screenshot':'chain quote'))].join(', ')}) taken ${new Date(old).toLocaleString()}; the Greeks move it from there.`)}
+  if(!mkt())add('dim','US market closed: FMP quotes only update in regular trading hours.');
+  $('risk').innerHTML=out.map(([c,t])=>`<div style="display:flex;gap:8px;padding:5px 0;border-bottom:1px solid #1a1a1a"><span class="${c==='dim'?'dim':c}">■</span><span>${esc(t)}</span></div>`).join('');
+}
+
+/* charts */
+const svg=$('svg'),tip=$('tip');let sc=null;
+function draw(E,live){
+  if(!E){if(!sym||!L().length)return;E=stats();live=livePnl()}const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
+  const m={l:W<520?48:64,r:10,t:10,b:26},lo=spot*(1-rg/100),hi=spot*(1+rg/100),k=200,ex=[],nw=[];
+  for(let i=0;i<=k;i++){const s=lo+(hi-lo)*i/k;ex.push([s,pnlAt(s,E.T)]);nw.push([s,pnlAt(s,Math.min(h,E.T))])}
+  let y0=Math.min(0,...ex.map(p=>p[1]),...nw.map(p=>p[1]),live),y1=Math.max(0,...ex.map(p=>p[1]),...nw.map(p=>p[1]),live);const pd=(y1-y0)*0.08||1;y0-=pd;y1+=pd;
+  const X=s=>m.l+(Math.min(Math.max(s,lo),hi)-lo)/(hi-lo)*(W-m.l-m.r),Y=v=>m.t+(y1-v)/(y1-y0)*(H-m.t-m.b);sc={m,W,lo,hi,T:E.T};
+  const path=a=>a.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join('');
+  const nt=W<520?4:6,yt=[...Array(nt+1)].map((_,i)=>y0+(y1-y0)*i/nt),xt=[...Array(nt+1)].map((_,i)=>lo+(hi-lo)*i/nt);
+  const fy=v=>Math.abs(v)>=1000?(v<0?'−':'')+(Math.abs(v)/1000).toFixed(1)+'k':(v<0?'−':'')+Math.abs(v).toFixed(0);
+  svg.innerHTML=`<rect x="${X(E.lo1)}" y="${m.t}" width="${Math.max(0,X(E.hi1)-X(E.lo1))}" height="${H-m.t-m.b}" fill="#13222b"/>`+
+   yt.map(v=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#1c1c1c"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="#8c8c8c">${fy(v)}</text>`).join('')+
+   xt.map(s=>`<text x="${X(s)}" y="${H-6}" text-anchor="middle" font-size="11" fill="#8c8c8c">${s.toFixed(spot<50?1:0)}</text>`).join('')+
+   `<line x1="${m.l}" x2="${W-m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="#555"/><line x1="${X(spot)}" x2="${X(spot)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--cy)" stroke-dasharray="3 3"/>`+
+   `<path d="${path(ex)}" fill="none" stroke="var(--txt)" stroke-width="1.8"/><path d="${path(nw)}" fill="none" stroke="var(--amb)" stroke-width="1.8"/>`+
+   E.be.filter(b=>b>=lo&&b<=hi).map(b=>`<circle cx="${X(b)}" cy="${Y(0)}" r="4.5" fill="#000" stroke="var(--txt)" stroke-width="1.5"/>`).join('')+
+   `<circle cx="${X(spot)}" cy="${Y(live)}" r="5" fill="var(--cy)"/><line id="cross" y1="${m.t}" y2="${H-m.b}" stroke="#666" opacity="0"/>`;
+}
+svg.addEventListener('pointermove',e=>{if(!sc)return;const r=svg.getBoundingClientRect(),x=e.clientX-r.left;if(x<sc.m.l||x>sc.W-sc.m.r){tip.style.display='none';return}
+  const s=sc.lo+(x-sc.m.l)/(sc.W-sc.m.l-sc.m.r)*(sc.hi-sc.lo),c=$('cross');c.setAttribute('x1',x);c.setAttribute('x2',x);c.setAttribute('opacity','1');
+  tip.style.display='block';tip.textContent=`STK ${s.toFixed(2)}  EXP ${fp(pnlAt(s,sc.T))}  D+${h} ${fp(pnlAt(s,Math.min(h,sc.T)))}`;
+  tip.style.left=Math.max(0,Math.min(x+10,sc.W-tip.offsetWidth-4))+'px';tip.style.top='6px'});
+svg.addEventListener('pointerleave',()=>{tip.style.display='none';const c=$('cross');if(c)c.setAttribute('opacity','0')});
+
+const hkey=()=>'optHist_'+(db.active||sym)+'_'+today();
+function record(){if(!sym||!L().length)return;const a=ls.get(hkey())||[];a.push({t:Date.now(),s:spot,p:+livePnl().toFixed(2)});ls.set(hkey(),a.slice(-1500));drawHist()}
+function drawHist(){
+  const s=$('hsvg'),W=s.clientWidth,H=s.clientHeight;if(!W||!sym)return;const a=ls.get(hkey())||[];
+  if(a.length<2){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="#8c8c8c" font-size="12">Builds up as the price refreshes (${a.length} point${a.length===1?'':'s'} so far today)</text>`;$('hsub').textContent='';return}
+  const m={l:56,r:10,t:10,b:22},t0=a[0].t,t1=a.at(-1).t||t0+1,ps=a.map(x=>x.p);let y0=Math.min(0,...ps),y1=Math.max(0,...ps);const pd=(y1-y0)*0.1||1;y0-=pd;y1+=pd;
+  const X=t=>m.l+(t-t0)/Math.max(t1-t0,1)*(W-m.l-m.r),Y=v=>m.t+(y1-v)/(y1-y0)*(H-m.t-m.b);
+  const tf=t=>new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  s.innerHTML=[y0,0,y1].map(v=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v===0?'#555':'#1c1c1c'}"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="#8c8c8c">${fp(v)}</text>`).join('')+
+    `<path d="${a.map((x,i)=>(i?'L':'M')+X(x.t).toFixed(1)+','+Y(x.p).toFixed(1)).join('')}" fill="none" stroke="var(--amb)" stroke-width="1.6"/>`+
+    `<text x="${m.l}" y="${H-5}" font-size="11" fill="#8c8c8c">${tf(t0)}</text><text x="${W-m.r}" y="${H-5}" text-anchor="end" font-size="11" fill="#8c8c8c">${tf(t1)}</text>`;
+  $('hsub').textContent=`hi ${fp(Math.max(...ps))} · lo ${fp(Math.min(...ps))} · ${a.length} pts`;
+}
+const ro=new ResizeObserver(()=>{draw();drawHist()});ro.observe(svg);ro.observe($('hsvg'));
+
+/* alerts */
+const AL={'px>':'Price above','px<':'Price below','pl>':'P&L above','pl<':'P&L below'};
+function drawAlerts(){const a=db.alerts[sym]||[];$('aCount').textContent=a.length?a.filter(x=>!x.hit).length+' active':'';
+  $('aL').innerHTML=a.length?a.map((x,i)=>`<tr><td class="${x.hit?'dn':''}">${x.hit?'TRIGGERED ':''}${AL[x.k]} ${x.k[0]==='p'&&x.k[1]==='x'?x.v.toFixed(2):fm(x.v)}${x.hit?' · '+esc(new Date(x.hit).toLocaleTimeString()):''}</td><td><button data-a="${i}" style="padding:2px 8px">×</button></td></tr>`).join(''):'<tr><td class="dim">No alerts yet.</td></tr>'}
+$('aF').onsubmit=e=>{e.preventDefault();const v=+$('aV').value;if(!sym||!isFinite(v))return;(db.alerts[sym]=db.alerts[sym]||[]).push({k:$('aK').value,v,hit:0});$('aV').value='';
+  if('Notification' in window&&Notification.permission==='default')try{Notification.requestPermission()}catch(_){}if(!actx)try{actx=new AudioContext()}catch(_){}save();drawAlerts();checkAlerts()};
+$('aL').onclick=e=>{const i=e.target.dataset.a;if(i==null)return;db.alerts[sym].splice(+i,1);save();drawAlerts()};
+function beep(){try{if(!actx)return;const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.25)}catch(_){}}
+function checkAlerts(){const a=db.alerts[sym]||[],pl=livePnl();let fired=[];
+  a.forEach(x=>{if(x.hit)return;const val=x.k[1]==='x'&&x.k[0]==='p'?spot:pl,hit=x.k.endsWith('>')?val>=x.v:val<=x.v;if(hit){x.hit=Date.now();fired.push(`${sym}: ${AL[x.k]} ${x.v} (now ${val.toFixed(2)})`)}});
+  if(fired.length){save();drawAlerts();const p=$('p-alrt');p.classList.remove('flash');void p.offsetWidth;p.classList.add('flash');beep();
+    $('msg').className='dn';$('msg').textContent='ALERT · '+fired.join(' · ');
+    if('Notification' in window&&Notification.permission==='granted')fired.forEach(t=>{try{new Notification('Options alert',{body:t})}catch(_){}})}}
+
+/* option chain (MarketData.app) */
+let chain=null;
+const occ=l=>{const [y,m,d]=String(l.exp).split('-');return sym+y.slice(2)+m+d+(l.type==='C'?'C':'P')+String(Math.round(n0(l.K)*1000)).padStart(8,'0')};
+async function md(path){const r=await fetch('https://api.marketdata.app/v1/'+path+(path.includes('?')?'&':'?')+'token='+encodeURIComponent(MDKEY));
+  const left=r.headers.get('x-api-ratelimit-remaining');if(left!=null)$('mdc').textContent=left;
+  let j=null;try{j=await r.json()}catch(e){}
+  if(!r.ok&&!(j&&j.s==='no_data'))throw new Error((j&&(j.errmsg||j.message))||'HTTP '+r.status+(r.status===401?' – token not accepted':r.status===402?' – your plan does not include this':r.status===429?' – out of credits for today':''));
+  if(j&&j.s==='error')throw new Error(j.errmsg||'error');return j||{}}
+const cmsg=(t,c)=>{$('chMsg').textContent=t;$('chMsg').className=c||'dim'};
+async function loadExp(){if(!sym)return;cmsg('Loading expiries for '+sym+'…','amb');
+  try{const j=await md(`options/expirations/${encodeURIComponent(sym)}/`);const ex=(j.expirations||[]).map(String);
+    if(!ex.length){cmsg('No listed options found for '+sym+'.','dn');return}
+    const t0=new Date(today()+'T00:00');
+    $('chExp').innerHTML=ex.map(e=>{const d=Math.round((new Date(e+'T00:00')-t0)/864e5);return`<option value="${esc(e)}">${esc(e)} (${d}d)</option>`}).join('');
+    const pick=ex.find(e=>(new Date(e+'T00:00')-t0)/864e5>=25)||ex[0];$('chExp').value=pick;
+    cmsg(`${ex.length} expiries. Choose one and press Load chain.`)}
+  catch(e){cmsg('Chain error: '+e.message+(e.message==='Failed to fetch'?' — open the downloaded file in your browser.':''),'dn')}}
+async function loadChain(){const ex=$('chExp').value;if(!sym||!ex){loadExp();return}
+  const n=+$('chN').value,mode=$('chMode').value;if(mode!=='cached'&&n*2>80&&$('chMsg').dataset.ok!==String(n)){$('chMsg').dataset.ok=n;cmsg(`${n} strikes in Live/delayed mode costs about ${n*2} credits (the free plan has 100 a day). Press Load chain again to go ahead, or use Cached mode for 1 credit.`,'dn');return}
+  cmsg(`Loading ${sym} ${ex} chain (${mode==='cached'?'1 credit':'about '+n*2+' credits'})…`,'amb');
+  try{let j=await md(`options/chain/${encodeURIComponent(sym)}/?expiration=${ex}&strikeLimit=${n}${mode==='cached'?'&mode=cached':''}`);
+    if(j.s==='no_data'||!(j.optionSymbol||[]).length){cmsg('No contracts returned for that expiry.','dn');return}
+    const rows=j.optionSymbol.map((o,i)=>({o,side:j.side[i],K:+j.strike[i],bid:+j.bid?.[i]||0,ask:+j.ask?.[i]||0,mid:+j.mid?.[i]||0,last:+j.last?.[i]||0,iv:+j.iv?.[i]||0,d:+j.delta?.[i]||0,g:+j.gamma?.[i]||0,t:+j.theta?.[i]||0,v:+j.vega?.[i]||0,oi:+j.openInterest?.[i]||0,vol:+j.volume?.[i]||0,S:+j.underlyingPrice?.[i]||spot,u:(+j.updated?.[i]||Date.now()/1000)*1000}));
+    chain={ex,rows,S:rows[0].S,u:Math.max(...rows.map(r=>r.u))};drawChain();
+    const n2=applyMarks(rows,true);save();render();
+    cmsg(`${rows.length} contracts · underlying ${chain.S.toFixed(2)} · quotes as of ${new Date(chain.u).toLocaleString()}${n2?` · re-marked ${n2} of your legs`:''}`,'up')}
+  catch(e){cmsg('Chain error: '+e.message+(mode==='cached'?' — try Data mode "Live/delayed".':''),'dn')}}
+function drawChain(){if(!chain)return;const by={};chain.rows.forEach(r=>{(by[r.K]=by[r.K]||{})[r.side]=r});
+  const ks=Object.keys(by).map(Number).sort((a,b)=>a-b),atm=ks.reduce((a,b)=>Math.abs(b-chain.S)<Math.abs(a-chain.S)?b:a,ks[0]);
+  const f=x=>x?x.toFixed(2):'—',cell=(r,c)=>r?`<td class="num${c?' itm':''}">${f(r.bid)}</td><td class="num${c?' itm':''}">${f(r.ask)}</td><td class="num${c?' itm':''}">${r.iv?(r.iv*100).toFixed(1):'—'}</td><td class="num${c?' itm':''}">${r.d.toFixed(2)}</td><td class="num${c?' itm':''} dim">${r.oi.toLocaleString('en-US')}</td>`:'<td colspan="5"></td>';
+  const btn=(r,s)=>r?`<button data-o="${esc(r.o)}" data-s="${s}" class="${s>0?'b':'sl'}" aria-label="${s>0?'Buy':'Sell'} ${esc(r.o)}">${s>0?'B':'S'}</button>`:'';
+  $('chain').innerHTML=`<thead><tr><th style="text-align:left">Call</th><th>Bid</th><th>Ask</th><th>IV%</th><th>Δ</th><th>OI</th><th style="text-align:center">Strike</th><th>Bid</th><th>Ask</th><th>IV%</th><th>Δ</th><th>OI</th><th>Put</th></tr></thead><tbody>`+
+    ks.map(k=>{const c=by[k].call,p=by[k].put;return`<tr${k===atm?' class="atm"':''}><td style="white-space:nowrap">${btn(c,1)} ${btn(c,-1)}</td>${cell(c,k<chain.S)}<td class="k num">${k}</td>${cell(p,k>chain.S)}<td style="white-space:nowrap;text-align:right">${btn(p,1)} ${btn(p,-1)}</td></tr>`}).join('')+'</tbody>';
+  const ar=$('chain').querySelector('tr.atm'),w=$('chWrap');if(ar)w.scrollTop=ar.offsetTop-w.clientHeight/2;
+  $('chSub').textContent=`${sym} · exp ${chain.ex} · ITM shaded · amber row = at the money`}
+$('chain').addEventListener('click',e=>{const o=e.target.dataset.o;if(!o||!chain)return;const r=chain.rows.find(x=>x.o===o),s=+e.target.dataset.s;
+  const px=r.mid||(r.bid&&r.ask?(r.bid+r.ask)/2:r.last);
+  legs=legs.filter(l=>ok(l)&&(n0(l.entry)||n0(l.d)));
+  legs.push({type:r.side==='call'?'C':'P',side:s,qty:1,K:r.K,exp:chain.ex,entry:+px.toFixed(2),iv:+(r.iv*100).toFixed(2),d:+r.d.toFixed(4),g:+r.g.toFixed(4),t:+r.t.toFixed(4),v:+r.v.toFixed(4),ref:+r.S.toFixed(2),edate:today(),at:Date.now(),osym:r.o,mk:{px,S:r.S,d:r.d,g:r.g,t:r.t,v:r.v,at:Date.now(),q:r.u}});
+  drawLegs();save();render();cmsg(`Added ${s>0?'LONG':'SHORT'} 1 ${sym} ${r.K} ${r.side} ${chain.ex} at ${px.toFixed(2)}. Edit contracts or entry price in the legs table if your fill differs.`,'up')});
+function applyMarks(rows,chainOnly){let n=0;L().forEach(l=>{if(chainOnly&&!(l.osym&&l.mk))return;const o=l.osym||occ(l),r=rows.find(x=>x.o===o);if(!r)return;const px=r.mid||(r.bid&&r.ask?(r.bid+r.ask)/2:r.last);if(!(px>0))return;
+  l.osym=o;l.mk={px,S:r.S,d:r.d,g:r.g,t:r.t,v:r.v,at:Date.now(),q:r.u};n++});return n}
+async function remark(){const ls2=L();if(!ls2.length){cmsg('No legs to re-mark.','dn');return}cmsg(`Re-marking ${ls2.length} legs (${ls2.length} credits)…`,'amb');
+  const rows=[];for(const l of ls2){try{const o=l.osym||occ(l),j=await md(`options/quotes/${encodeURIComponent(o)}/`);if(!(j.optionSymbol||[]).length)continue;
+    rows.push({o:j.optionSymbol[0],bid:+j.bid?.[0]||0,ask:+j.ask?.[0]||0,mid:+j.mid?.[0]||0,last:+j.last?.[0]||0,d:+j.delta?.[0]||0,g:+j.gamma?.[0]||0,t:+j.theta?.[0]||0,v:+j.vega?.[0]||0,S:+j.underlyingPrice?.[0]||spot,u:(+j.updated?.[0]||Date.now()/1000)*1000})}
+    catch(e){cmsg('Re-mark error: '+e.message,'dn');break}}
+  const n=applyMarks(rows);save();render();if(n)cmsg(`Re-marked ${n} of ${ls2.length} legs from market quotes.`,'up');else if(!$('chMsg').className.includes('dn'))cmsg('No matching contracts found. Check strike and expiry.','dn')}
+$('chExpBtn').onclick=loadExp;$('chLoad').onclick=loadChain;$('remark').onclick=remark;
+
+/* screenshot import: OCR in the browser (Tesseract.js), then a review form */
+let ocrW=null,ocrLib=null,shotQ=[],shotBusy=false;
+function loadOcr(){return ocrLib||(ocrLib=new Promise((res,rej)=>{if(window.Tesseract)return res(window.Tesseract);const sc=document.createElement('script');
+  sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';sc.onload=()=>res(window.Tesseract);sc.onerror=()=>{ocrLib=null;rej(new Error('could not load the text-recognition library (needs internet)'))};document.head.appendChild(sc)}))}
+async function getW(){if(ocrW)return ocrW;const T=await loadOcr();ocrW=await T.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')bar(40+m.progress*60);else if(/load|initializ/.test(m.status||''))bar(Math.min(38,(m.progress||0)*38))}});
+  await ocrW.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:'6'});return ocrW}
+const bar=p=>{$('shBar').firstElementChild.style.width=Math.round(p)+'%'};
+function prep(img,band){const sc=Math.min(3,Math.max(1,1800/img.naturalWidth)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*sc);c.height=Math.round(img.naturalHeight*sc);
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(img,0,0,c.width,c.height);
+  if(band){const s0=sc,px=x.getImageData(Math.round((band.x0+8)*s0),Math.round((band.y0+band.y1)/2*s0),1,1).data;x.fillStyle=`rgb(${px[0]},${px[1]},${px[2]})`;const t=3*s0;
+    x.fillRect(band.x0*s0-t,band.y0*s0-t,(band.x1-band.x0)*s0+2*t,2*t);x.fillRect(band.x0*s0-t,band.y1*s0-t,(band.x1-band.x0)*s0+2*t,2*t);x.fillRect(band.x0*s0-t,band.y0*s0,2*t,(band.y1-band.y0)*s0);x.fillRect(band.x1*s0-t,band.y0*s0,2*t,(band.y1-band.y0)*s0)}
+  const d=x.getImageData(0,0,c.width,c.height),a=d.data;let sum=0;
+  for(let i=0;i<a.length;i+=4){const y=Math.max(a[i],a[i+1],a[i+2]);a[i]=y;sum+=y}const inv=sum/(a.length/4)<128;
+  for(let i=0;i<a.length;i+=4){let y=a[i];if(inv)y=255-y;y=Math.max(0,Math.min(255,(y-128)*1.35+128));a[i]=a[i+1]=a[i+2]=y}x.putImageData(d,0,0);c.sc=sc;return c}
+// find a selected-row outline: two long horizontal lines of a bright saturated colour
+function findBand(img){const W=img.naturalWidth,H=img.naturalHeight,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0);
+  const a=x.getImageData(0,0,W,H).data,rows=[];for(let y=0;y<H;y++){let n=0,x0=W,x1=0;for(let i=0;i<W;i++){const k=(y*W+i)*4,mx=Math.max(a[k],a[k+1],a[k+2]),mn=Math.min(a[k],a[k+1],a[k+2]);if(mx>170&&mx-mn>110){n++;if(i<x0)x0=i;x1=i}}if(n>W*.3)rows.push({y,x0,x1})}
+  const grp=[];for(const r of rows){const g=grp.at(-1);if(g&&r.y-g.y1<=2){g.y1=r.y}else grp.push({y0:r.y,y1:r.y,x0:r.x0,x1:r.x1})}
+  for(let i=0;i+1<grp.length;i++){const gap=grp[i+1].y0-grp[i].y1;if(gap>=10&&gap<=100)return{y0:grp[i].y1,y1:grp[i+1].y0,x0:Math.min(grp[i].x0,grp[i+1].x0),x1:Math.max(grp[i].x1,grp[i+1].x1)}}return null}
+function parseChainWords(words,band){
+  const H=words.map(w=>w.y1-w.y0).sort((a,b)=>a-b)[Math.floor(words.length/2)]||12,tol=H*0.6;
+  const ws=words.filter(w=>w.t&&w.t.trim()).map(w=>({...w,t:w.t.trim(),cy:(w.y0+w.y1)/2,cx:(w.x0+w.x1)/2})).sort((a,b)=>a.cy-b.cy);
+  const lines=[];for(const w of ws){const l=lines.find(l=>Math.abs(l.cy-w.cy)<tol);if(l){l.w.push(w);l.cy=(l.cy*(l.w.length-1)+w.cy)/l.w.length}else lines.push({cy:w.cy,w:[w]})}
+  lines.forEach(l=>{l.w.sort((a,b)=>a.x0-b.x0);l.text=l.w.map(w=>w.t).join(' ')});lines.sort((a,b)=>a.cy-b.cy);
+  const VOC=/^(strike|bid|ask|last|mid|mark|delta|gamma|theta|vega|rho|impl|implied|vol|volume|iv|open|int|interest|oi|%|change|chg|net|break|even|breakeven)$/i;
+  let hdr=null,best=0;for(const l of lines){const n=l.w.filter(w=>VOC.test(w.t.replace(/[.:]/g,''))).length;if(n>best){best=n;hdr=l}}
+  if(!hdr||best<4)return null;
+  const cols=[],hw=hdr.w.map(w=>({...w,k:w.t.replace(/[.:]/g,'').toLowerCase()}));
+  for(let i=0;i<hw.length;i++){const a=hw[i],b=hw[i+1];let key=null,span=[a];
+    if((a.k==='impl'||a.k==='implied')&&b&&/^vol/.test(b.k)){key='iv';span=[a,b];i++}
+    else if(a.k==='open'&&b&&/^(int|interest)$/.test(b.k)){key='oi';span=[a,b];i++}
+    else if(a.k==='%'&&b&&/^(change|chg)$/.test(b.k)){key='chg';span=[a,b];i++}
+    else if(a.k==='net'&&b&&/^(change|chg)$/.test(b.k)){key='chg';span=[a,b];i++}
+    else if(a.k==='break'&&b&&b.k==='even'){key='be';span=[a,b];i++}else if(a.k==='breakeven'){key='be'}
+    else key={strike:'K',bid:'bid',ask:'ask',last:'last',mid:'mid',mark:'mid',delta:'d',gamma:'g',theta:'t',vega:'v',rho:'rho',iv:'iv',vol:'vol',volume:'vol',oi:'oi',change:'chg',chg:'chg'}[a.k];
+    if(key)cols.push({key,cx:(span[0].x0+span.at(-1).x1)/2,x0:span[0].x0,x1:span.at(-1).x1})}
+  const kIdx=cols.findIndex(c=>c.key==='K'),dup=cols.filter(c=>c.key==='bid').length>1;
+  cols.forEach((c,i)=>c.side=dup&&kIdx>=0?(i<kIdx?'C':i>kIdx?'P':null):null);
+  const num=s=>{const m=String(s).replace(/[,$+]/g,'').replace(/[oO](?=\d)|(?<=\d)[oO]/g,'0').match(/^\(?(-?\d*\.?\d+)\)?%?$/);return m?+m[1]:null};
+  let tick=null,under=null;
+  for(const l of lines){for(const m of l.text.matchAll(/\b([A-Z]{1,5})\s*[:;]\s*\$?(\d[\d,]*\.?\d*)(?![\d.,]*\s*[%MKBmkb])/g)){if(STOP.has(m[1]))continue;tick=m[1];under=+m[2].replace(/,/g,'');break}if(tick)break}
+  const rows=[];
+  for(const l of lines){if(l.cy<=hdr.cy+tol)continue;const cells={C:{},P:{},_:{}};
+    for(const w of l.w){const v=num(w.t);if(v==null)continue;let bi=-1,bd=1e9;cols.forEach((c,i)=>{const d=Math.abs(c.cx-w.cx);if(d<bd){bd=d;bi=i}});if(bi<0)continue;const c=cols[bi];
+      const bucket=c.side||'_';if(cells[bucket][c.key]==null){cells[bucket][c.key]=v;(cells[bucket].$=cells[bucket].$||{})[c.key]=w.t}}
+    let K=cells._.K;if(!(K>0))continue;if(cells._.$&&cells._.$.K)(cells.C.$=cells.C.$||{}).K=(cells.P.$=cells.P.$||{}).K=cells._.$.K;
+    const mk=(src,side)=>({K,side,$:src.$,y0:l.w.reduce((a,w)=>Math.min(a,w.y0),1e9),y1:l.w.reduce((a,w)=>Math.max(a,w.y1),0),cy:l.cy,...src});
+    if(dup){for(const s of['C','P'])if(Object.keys(cells[s]).length>=3)rows.push(mk(cells[s],s))}
+    else{const r=mk(cells._,null);if(Object.keys(cells._).length>=5)rows.push(r)}}
+  // repair dropped decimal points using the column's typical size (e.g. 2135 -> 21.35, 7475 -> 747.5)
+  for(const k of['K','bid','ask','last','mid','iv','d','g','t','v','rho','be']){const vals=rows.filter(r=>r[k]!=null&&r[k]!==0).map(r=>Math.abs(r[k])).sort((a,b)=>a-b);if(vals.length<2)continue;const med=vals[vals.length>>1];
+    for(const r of rows){const raw=r.$&&r.$[k];if(r[k]==null||!raw||/\./.test(raw)||!med)continue;const dg=String(raw).replace(/[^0-9]/g,''),sg=r[k]<0?-1:1;if(dg.length<2)continue;let best=null;
+      for(let i=1;i<dg.length;i++){const c=+(dg.slice(0,i)+'.'+dg.slice(i)),q=Math.abs(Math.log(c/med));if(best==null||q<best.q)best={c,q}}const q0=Math.abs(Math.log(Math.abs(r[k])/med));if(best&&best.q<q0&&best.q<1.2)r[k]=sg*best.c}}
+  rows.forEach(r=>{if(r.iv!=null&&r.iv<=3)r.iv*=100;if(!r.side)r.side=r.d!=null?(r.d<0?'P':'C'):null});
+  {const ks=rows.map(r=>r.K).sort((a,b)=>a-b),mk2=ks[ks.length>>1];for(let i=rows.length-1;i>=0;i--)if(mk2&&(rows[i].K>mk2*1.6||rows[i].K<mk2/1.6))rows.splice(i,1)}
+  if(!dup){const nP=rows.filter(r=>r.side==='P').length,nC=rows.filter(r=>r.side==='C').length;if(nP!==nC){const sd=nP>nC?'P':'C';rows.forEach(r=>{r.side=sd;if(r.d!=null)r.d=sd==='P'?-Math.abs(r.d):Math.abs(r.d)})}}
+  let sel=-1;if(band){const cands=rows.map((r,i)=>({i,o:Math.min(r.y1,band.y1)-Math.max(r.y0,band.y0),r})).filter(x=>x.o>0);
+    if(cands.length){if(dup&&band.x0!=null){const kc=cols[kIdx].cx,sideHL=((band.x0+band.x1)/2)<kc?'C':'P';const c2=cands.filter(x=>x.r.side===sideHL);sel=(c2[0]||cands[0]).i}else sel=cands.sort((a,b)=>b.o-a.o)[0].i}}
+  return{rows,sel,tick,under,dup,cols:cols.map(c=>c.key),lines:lines.map(l=>({cy:l.cy,text:l.text}))}}
+
+
+const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
+function mkDate(y,m,d){y=+y;if(y<100)y+=2000;const t=new Date(y,m-1,d);return t.getFullYear()===y&&t.getMonth()===m-1&&t.getDate()===+d?ymd(t):null}
+function dates(txt){const out=[],add=(i,v,raw)=>{if(v)out.push({i,v,raw})};let m;
+  const re1=/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})\b/g;while(m=re1.exec(txt)){const a=+m[1],b=+m[2];let v;
+    if(a>12)v=mkDate(m[3],b,a);else if(b>12)v=mkDate(m[3],a,b);else{const us=mkDate(m[3],a,b),uk=mkDate(m[3],b,a),fri=x=>x&&new Date(x+'T12:00').getDay()===5;v=fri(us)?us:fri(uk)?uk:us}add(m.index,v,m[0])}
+  const re2=/\b(20\d{2})[\/.\-](\d{1,2})[\/.\-](\d{1,2})\b/g;while(m=re2.exec(txt))add(m.index,mkDate(m[1],m[2],m[3]),m[0]);
+  const re3=/\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s*(\d{1,2})(?:st|nd|rd|th)?,?\s*'?(\d{2,4})?\b/gi;while(m=re3.exec(txt)){const mo=MON[m[1].toLowerCase()];let y=m[3];if(!y){const t=new Date();y=t.getFullYear();if(mkDate(y,mo,m[2])<today())y++}add(m.index,mkDate(y,mo,m[2]),m[0])}
+  const re4=/\b(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s*'?(\d{2,4})\b/gi;while(m=re4.exec(txt))add(m.index,mkDate(m[3],MON[m[2].toLowerCase()],m[1]),m[0]);
+  out.sort((a,b)=>a.i-b.i||b.raw.length-a.raw.length);return out.filter(d=>!out.some(o=>o!==d&&o.raw.length>d.raw.length&&o.i<=d.i&&o.i+o.raw.length>=d.i+d.raw.length))}
+const STOP=new Set('HV IV VOL OTC ETF ETN ADR FX CHG NOTE NEWS CHART BOTH SINGLE ALL REGULAR WEEKLY QUARTERLY STANDARD CALL PUT CALLS PUTS USD IV QTY EXP AVG OPEN CLOSE BUY SELL LONG SHORT DAY GTC MKT LMT PNL PL THE AND FOR NET ITM OTM ATM LAST MARK BID ASK VOL OI DTE STO BTO STC BTC AM PM ET EST EDT GMT BST UK US USA NYSE NBBO TOTAL COST PRICE VALUE DELTA GAMMA THETA VEGA RHO DATE TIME TODAY FILLED ORDER QUANTITY POSITION OPTION OPTIONS STRIKE CONTRACT SHARES HOLD HOLDINGS ACCOUNT CASH MARGIN'.split(' '));
+function parseShot(raw){
+  let t=raw.replace(/[−–—]/g,'-').replace(/(\d)\s*,\s*(\d{3})(?!\d)/g,'$1$2').replace(/(-?\d)\s*,(\d{1,4})(?!\d)/g,'$1.$2').replace(/(?<=\d)[oO](?=\d)/g,'0');
+  const lines=t.split(/\n+/).map(x=>x.trim()).filter(Boolean),f={},NUM=/[-+]?\$?\d+(?:\.\d+)?%?/g,num=x=>+String(x).replace(/[$%+]/g,'');
+  const LAB={d:/\bdelta\b|Δ/i,g:/\bgamma\b|Γ/i,t:/\btheta\b|Θ/i,v:/\bvega\b/i,iv:/\bimp(?:lied|\.)?\s*vol(?:atility)?\b|\biv\b/i,
+    entry:/\b(?:avg\.?|average)\s*(?:cost|price|fill)\b|\bcost\s*(?:price|basis|\/\s*share|per\s*share)\b|\bunit\s*cost\b|\b(?:fill(?:ed)?|exec(?:uted|ution)?)\s*price\b|\bprice\s*paid\b|\bopen(?:ing)?\s*price\b|\bentry\s*price\b/i,
+    qty:/\b(?:qty|quantity|contracts|position|pos)\b/i,mark:/\b(?:last(?:\s*price)?|mark(?:\s*price)?|current\s*price|option\s*price|mkt\s*price|market\s*price)\b/i,
+    under:/\b(?:underlying(?:\s*price)?|stock\s*price|spot(?:\s*price)?)\b/i,K:/\bstrike(?:\s*price)?\b/i};
+  const keys=Object.keys(LAB);
+  lines.forEach((ln,i)=>{const hits=keys.map(k=>{const m=ln.match(LAB[k]);return m&&!/total/i.test(ln.slice(Math.max(0,m.index-8),m.index))?{k,i:m.index,e:m.index+m[0].length}:null}).filter(Boolean).sort((a,b)=>a.i-b.i);
+    if(!hits.length)return;
+    const after=hits.map((h,j)=>{const seg=ln.slice(h.e,j+1<hits.length?hits[j+1].i:undefined),m=seg.match(/^[\s:=\-–]*\(?\s*([-+]?\$?\d+(?:\.\d+)?%?)/);return m?m[1]:null});
+    if(after.every(x=>x==null)&&i+1<lines.length){const nums=lines[i+1].match(NUM)||[];hits.forEach((h,j)=>{if(nums[j]!=null&&f[h.k]==null)f[h.k]=nums[j]})}
+    else hits.forEach((h,j)=>{if(after[j]!=null&&f[h.k]==null)f[h.k]=after[j]})});
+  const o={},got=new Set(),set=(k,v)=>{if(v!=null&&v!==''&&!(typeof v==='number'&&!isFinite(v))){o[k]=v;got.add(k)}};
+  for(const k of['d','g','t','v','entry','mark','under','K'])if(f[k]!=null)set(k,num(f[k]));
+  if(f.iv!=null){let x=num(f.iv);if(!String(f.iv).includes('%')&&x<=3)x*=100;if(x>0.5&&x<500)set('iv',+x.toFixed(2))}
+  if(f.qty!=null){const q=num(f.qty);if(q)set('qty',Math.abs(q));if(q<0)set('side',-1)}
+  // contract: OCC symbol, "755 Put", "Put 755", "755P"
+  let m=t.match(/\b([A-Z]{1,6})\s?(\d{2})(\d{2})(\d{2})([CP])(\d{8})\b/);
+  if(m){set('tick',m[1]);set('exp',mkDate(m[2],+m[3],+m[4]));set('type',m[5]);set('K',+m[6]/1000)}
+  if(!got.has('type')){const a=t.match(/\$?(\d+(?:\.\d+)?)\s*(call|put)s?\b/i)||t.match(/\b(call|put)s?\b[^\d\n]{0,12}\$?(\d+(?:\.\d+)?)/i);
+    if(a){const isNumFirst=/\d/.test(a[1]);set('type',(isNumFirst?a[2]:a[1])[0].toUpperCase());if(!got.has('K'))set('K',+(isNumFirst?a[1]:a[2]))}
+    else{const b=t.match(/\b(\d+(?:\.\d+)?)\s?([CP])\b/);if(b){set('type',b[2]);if(!got.has('K'))set('K',+b[1])}
+      else{const c=(t.match(/\bcall/gi)||[]).length,p=(t.match(/\bput/gi)||[]).length;if(c||p)set('type',c>=p?'C':'P')}}}
+  if(!got.has('exp')){const ds=dates(t),lab=ds.find(d=>/exp|expir|maturity/i.test(t.slice(Math.max(0,d.i-24),d.i)));const fut=ds.filter(d=>d.v>=today());
+    const pick=lab||fut.find(d=>new Date(d.v+'T12:00').getDay()===5)||fut[0];if(pick)set('exp',pick.v);
+    const fill=ds.find(d=>d!==pick&&d.v<=today()&&/fill|open|trade|bought|sold|placed|date|time/i.test(t.slice(Math.max(0,d.i-24),d.i)))||ds.find(d=>d!==pick&&d.v<=today());if(fill)set('edate',fill.v)}
+  if(!got.has('tick')){const cl=lines.find(l=>/\b(call|put)s?\b/i.test(l)||/\b\d+(?:\.\d+)?\s?[CP]\b/.test(l))||'',cand=(cl.match(/\b[A-Z]{1,5}\b/g)||[]).filter(x=>!STOP.has(x));
+    if(cand.length)set('tick',cand[0]);else{const cnt={};(t.match(/\b[A-Z]{2,5}\b/g)||[]).filter(x=>!STOP.has(x)).forEach(x=>cnt[x]=(cnt[x]||0)+1);const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];if(best)set('tick',best[0])}}
+  if(/\b(sell\s*to\s*open|sold\s*to\s*open|short|sto|written|wrote)\b/i.test(t))set('side',-1);else if(!got.has('side')&&/\b(buy\s*to\s*open|bought|long|bto)\b/i.test(t))set('side',1);
+  // per-position Greeks → per share
+  const q=o.qty||1;if(o.d!=null&&Math.abs(o.d)>1){o.d/=q*100;o.g!=null&&(o.g/=q*100);o.t!=null&&(o.t/=q*100);o.v!=null&&(o.v/=q*100);o.note='Greeks looked like position totals, so they were divided by contracts × 100.'}
+  if(o.entry!=null&&o.mark!=null&&o.entry>o.mark*50)delete o.entry,got.delete('entry');
+  return{o,got}}
+
+const SF=[['tick','Ticker','text'],['type','Type','sel:C=Call,P=Put'],['side','Side','sel:1=Long (bought),-1=Short (sold)'],['qty','Contracts','num'],['K','Strike','num'],['exp','Expiry','date'],
+  ['entry','Premium (avg cost)','num'],['mark','Option price now','num'],['under','Stock price in screenshot','num'],['iv','IV %','num'],['d','Delta','num'],['g','Gamma','num'],['t','Theta / day','num'],['v','Vega','num'],['ref','Spot @ entry','num'],['edate','Entry date','date']];
+function shotForm(o,got){$('shFields').innerHTML=SF.map(([k,lab,ty])=>{const v=o[k]??'',cl=got.has(k)?'got':(['tick','type','K','exp','entry'].includes(k)?'miss':'');
+  if(ty.startsWith('sel:'))return`<label class="${cl}">${lab}<select name="${k}">${ty.slice(4).split(',').map(x=>{const[a,b]=x.split('=');return`<option value="${a}"${String(v)===a?' selected':''}>${b}</option>`}).join('')}</select></label>`;
+  return`<label class="${cl}">${lab}<input name="${k}" type="${ty==='num'?'number':ty}"${ty==='num'?' step="any"':''} value="${esc(v)}"${k==='tick'?' style="text-transform:uppercase"':''}></label>`}).join('')}
+function destOpts(){const t=activeTrade();$('shAdd').textContent=t?'Add to this trade':'Add leg';$('shDestNote').textContent=t?`"Add to this trade" puts it in the open tab: ${t.name}. A different ticker always gets its own tab.`:''}
+async function nextShot(){if(shotBusy||!shotQ.length)return;shotBusy=true;destOpts();const file=shotQ.shift(),dlg=$('shot');$('shQ').textContent=shotQ.length?`${shotQ.length} more queued`:'';
+  const url=URL.createObjectURL(file);$('shImg').src=url;$('shText').textContent='';bar(0);$('shStat').textContent='Reading the screenshot… (first time loads the reader, about 10 seconds)';$('shStat').className='amb';
+  $('shRowW').hidden=true;$('shRowW').style.display='none';shCh=null;shotForm({tick:sym,type:'C',side:1,qty:1,ref:+spot.toFixed(2),edate:today()},new Set());$('shAdd').disabled=$('shAddNew').disabled=true;if(!dlg.open)dlg.showModal();
+  try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('not an image I can read'));i.src=url});
+    const bd=findBand(img),cv=prep(img,bd),w=await getW(),{data}=await w.recognize(cv,{},{blocks:true,text:true});bar(100);$('shText').textContent=data.text;
+    const toW=(d,dx,dy,sc)=>{const o=[];for(const b of d.blocks||[])for(const p of b.paragraphs)for(const l of p.lines)for(const wd of l.words)o.push({t:wd.text,x0:(wd.bbox.x0+dx)/sc,x1:(wd.bbox.x1+dx)/sc,y0:(wd.bbox.y0+dy)/sc,y1:(wd.bbox.y1+dy)/sc});return o};
+    let words=toW(data,0,0,cv.sc),ch=parseChainWords(words,bd);
+    if(bd&&ch&&ch.sel<0){// outlined row not read: read that strip on its own as one line
+      $('shStat').textContent='Re-reading the outlined row…';const pad=4,y0=Math.max(0,Math.round((bd.y0-pad)*cv.sc)),hh=Math.round((bd.y1-bd.y0+2*pad)*cv.sc),strip=document.createElement('canvas');strip.width=cv.width;strip.height=hh;strip.getContext('2d').drawImage(cv,0,y0,cv.width,hh,0,0,cv.width,hh);
+      await w.setParameters({tessedit_pageseg_mode:'7'});const r2=await w.recognize(strip,{},{blocks:true});await w.setParameters({tessedit_pageseg_mode:'6'});
+      const extra=toW(r2.data,0,y0,cv.sc).map(q=>({...q,y0:Math.max(q.y0,bd.y0+1),y1:Math.min(q.y1,bd.y1-1)}));words=words.filter(q=>!(q.y0>=bd.y0-1&&q.y1<=bd.y1+1)).concat(extra);ch=parseChainWords(words,bd)}
+    if(ch)ch.lines=ch.lines||[];
+    if(ch&&ch.rows.length>=2){chainShot(ch,data.text);shotBusy=false;$('shAdd').disabled=$('shAddNew').disabled=false;return}
+    const{o,got}=parseShot(data.text);const base={tick:sym,type:'C',side:1,qty:1,ref:+spot.toFixed(2),edate:today()};shotForm({...base,...o},got);
+    const miss=['tick','type','K','exp','entry'].filter(k=>!got.has(k));
+    $('shStat').textContent=`Found ${got.size} values.`+(miss.length?` Please fill in: ${miss.map(k=>SF.find(x=>x[0]===k)[1]).join(', ')}.`:' Check them, then press Add leg.')+(o.note?' '+o.note:'');$('shStat').className=miss.length?'dn':'up'}
+  catch(e){$('shStat').textContent='Could not read it: '+e.message+'. You can still type the values and add the leg.';$('shStat').className='dn'}
+  $('shAdd').disabled=$('shAddNew').disabled=false;shotBusy=false}
+let shCh=null;
+function chainShot(ch,text){shCh=ch;const pt=parseShot(text).o,ds=dates(text),fut=ds.filter(d=>d.v>=today());shCh.exp=(fut[0]||ds[0]||{}).v||'';
+  {const yRow=(ch.rows[ch.sel>=0?ch.sel:0]||{}).y0??1e9,hd=(ch.lines||[]).filter(l=>l.cy<yRow).map(l=>({cy:l.cy,d:dates(l.text)[0]})).filter(x=>x.d).sort((a,b)=>b.cy-a.cy)[0];if(hd)shCh.exp=hd.d.v}shCh.tickGuess=!ch.tick;shCh.tick=ch.tick||sym;
+  const atm=ch.under?ch.rows.reduce((b,r,i)=>Math.abs(r.K-ch.under)<Math.abs(ch.rows[b].K-ch.under)?i:b,0):0,sel=ch.sel>=0?ch.sel:atm;
+  $('shRow').innerHTML=ch.rows.map((r,i)=>`<option value="${i}"${i===sel?' selected':''}>${r.K} ${r.side==='P'?'put':'call'} · last ${r.last??'—'} · bid ${r.bid??'—'} / ask ${r.ask??'—'} · Δ ${r.d??'—'}${i===ch.sel?'  ◀ outlined':''}</option>`).join('');
+  $('shRowW').hidden=false;$('shRowW').style.display='flex';fillRow();
+  $('shStat').textContent=`Read ${ch.rows.length} rows from the option chain${shCh.tickGuess?'':' for '+ch.tick}${ch.under?' (stock '+ch.under+')':''}. `+(ch.sel>=0?`Using the outlined ${ch.rows[ch.sel].K} row.`:`No outlined row found, so the at-the-money strike is picked: choose yours.`)+(shCh.exp?'':' Expiry not found: please enter it.')+(shCh.tickGuess?` Ticker isn't shown in this screenshot, so ${sym||'the loaded ticker'} is used: change it if that's wrong.`:'')+(ch.under?'':' Stock price not shown, so the live price is used.');
+  $('shStat').className=ch.sel>=0&&shCh.exp?'up':'amb'}
+function fillRow(){if(!shCh)return;const r=shCh.rows[+$('shRow').value],pk=$('shPx').value,px=r[pk]??r.last??r.mid??r.ask,got=new Set();
+  const o={tick:shCh.tick,type:r.side||'C',side:1,qty:1,K:r.K,exp:shCh.exp,entry:px,mark:px,under:shCh.under||'',iv:r.iv!=null?+r.iv.toFixed(2):'',d:r.d??'',g:r.g??'',t:r.t??'',v:r.v??'',ref:shCh.under||+spot.toFixed(2),edate:today()};
+  for(const k of['tick','type','K','exp','entry','mark','under','iv','d','g','t','v','ref'])if(o[k]!==''&&o[k]!=null)got.add(k);if(shCh.tickGuess)got.delete('tick');shotForm(o,got)}
+$('shRow').onchange=fillRow;$('shPx').onchange=fillRow;
+function queueShots(files){const im=[...files].filter(f=>/^image\//.test(f.type));if(!im.length)return;if(!sym){$('msg').className='dn';$('msg').textContent='Load a ticker first, then import the screenshot.';}shotQ.push(...im);nextShot()}
+$('shotBtn').onclick=()=>$('shotIn').click();
+$('pasteBtn').onclick=async()=>{try{if(!navigator.clipboard||!navigator.clipboard.read)throw 0;const items=await navigator.clipboard.read(),fs=[];
+  for(const it of items){const ty=it.types.find(t=>t.startsWith('image/'));if(ty){const b=await it.getType(ty);fs.push(new File([b],'clipboard.png',{type:ty}))}}
+  if(fs.length)queueShots(fs);else{$('msg').className='dn';$('msg').textContent='No image on the clipboard. Snip your screen first (Win+Shift+S or ⌘+Ctrl+Shift+4), then paste.'}}
+  catch(e){$('msg').className='amb';$('msg').textContent='Your browser blocked reading the clipboard from a button: just press Ctrl+V (⌘V on Mac) anywhere on this page instead.'}};$('shotIn').onchange=e=>{queueShots(e.target.files);e.target.value=''};
+$('shSkip').onclick=()=>{$('shot').close();shotBusy=false;setTimeout(nextShot,50)};
+$('shot').addEventListener('cancel',()=>{shotBusy=false;setTimeout(nextShot,50)});
+$('shF').onsubmit=async e=>{e.preventDefault();const F=Object.fromEntries(new FormData($('shF')).entries());F.dest=(e.submitter&&e.submitter.dataset.dest)||'cur';const n=k=>F[k]===''||F[k]==null?'':+F[k],refDefault=String(F.ref)===String(+spot.toFixed(2))&&!(n0(F.under)>0&&String(F.ref)===String(+F.under));
+  const tk=String(F.tick||sym).trim().toUpperCase();if(!(n('K')>0)||!F.exp){$('shStat').textContent='Strike and expiry are needed.';$('shStat').className='dn';return}
+  const wasA=db.active,wasS=sym,cur=activeTrade(),toNew=F.dest==='new'||!cur||cur.sym!==tk;
+  if(toNew){syncT();const t=newTrade(tk);db.trades.push(t);db.active=t.id;if(tk===sym)legs=t.legs}
+  if(tk&&tk!==sym){$('shStat').textContent='Loading '+tk+'…';$('shStat').className='amb';$('sym').value=tk;await load();
+    if(sym!==tk){$('sym').value=wasS;if(toNew){db.trades=db.trades.filter(x=>x.id!==db.active);db.active=wasA}$('shStat').textContent=`Couldn't load a price for "${tk}". Check the ticker in the form, then press Add leg again.`;$('shStat').className='dn';return}}
+  $('shot').close();
+  const c=F.type==='C',l={type:F.type,side:+F.side||1,qty:n('qty')||1,K:n('K'),exp:F.exp,entry:n('entry'),iv:n('iv'),d:n('d'),g:n('g'),t:n('t'),v:n('v'),ref:(refDefault?0:n('ref'))||+spot.toFixed(2),edate:F.edate||today(),at:F.edate&&F.edate!==today()?null:Date.now()};
+  if(n('mark')>0){const e2=eff(l);l.mk={px:n('mark'),S:n('under')>0?n('under'):spot,d:e2.d,g:e2.g,t:e2.t,v:e2.v,at:Date.now(),src:'screenshot'}}
+  legs=legs.filter(x=>ok(x)&&(n0(x.entry)||n0(x.d)));legs.push(l);drawLegs();save();render();
+  $('msg').className='up';$('msg').textContent=`Added ${l.side>0?'LONG':'SHORT'} ${l.qty} ${sym} ${l.K} ${c?'call':'put'} ${l.exp} from screenshot into tab "${activeTrade().name}".`;{const pl=$('p-legs');pl.classList.remove('flash');void pl.offsetWidth;pl.classList.add('flash');if(!shotQ.length)pl.scrollIntoView({behavior:'smooth',block:'nearest'})}shotBusy=false;setTimeout(nextShot,50)};
+document.addEventListener('dragover',e=>{if([...e.dataTransfer.items].some(i=>i.kind==='file'))e.preventDefault()});
+document.addEventListener('drop',e=>{const fs=e.dataTransfer.files;if(fs&&fs.length&&[...fs].some(f=>/^image\//.test(f.type))){e.preventDefault();queueShots(fs)}});
+document.addEventListener('paste',e=>{const fs=[...(e.clipboardData?.items||[])].filter(i=>i.kind==='file'&&/^image\//.test(i.type)).map(i=>i.getAsFile());if(fs.length){e.preventDefault();queueShots(fs)}});
+
+/* closing positions + trade log */
+db.journal=Array.isArray(db.journal)?db.journal:[];db.groups=db.groups&&typeof db.groups==='object'?db.groups:{};
+// name a combination of legs after the common strategy it matches
+function stratName(ls,s0){const pre=(s0||sym)+' ',n=ls.length,C=ls.filter(l=>l.type==='C'),P=ls.filter(l=>l.type==='P'),sameExp=new Set(ls.map(l=>l.exp)).size===1;
+  if(n===2){const[a,b]=ls;
+    if(a.type!==b.type){const c=C[0],p=P[0];if(c.side===p.side)return pre+(c.side>0?'Long ':'Short ')+(c.K===p.K?'straddle':'strangle')+(sameExp?'':' (mixed expiries)');
+      return pre+(c.K===p.K?(c.side>0?'Synthetic long':'Synthetic short'):(c.side>0?'Risk reversal (bullish)':'Risk reversal (bearish)'))}
+    if(a.side!==b.side){const lg=a.side>0?a:b,sh=a.side>0?b:a;if(!sameExp)return pre+(a.K===b.K?'Calendar spread':'Diagonal spread');
+      return pre+(a.type==='C'?(lg.K<sh.K?'Bull call spread':'Bear call spread'):(lg.K>sh.K?'Bear put spread':'Bull put spread'))}
+    return pre+(a.side>0?'Long ':'Short ')+(a.type==='C'?'calls':'puts')+' ×2'}
+  if(n===4&&C.length===2&&P.length===2&&C[0].side!==C[1].side&&P[0].side!==P[1].side){const sc=C.find(l=>l.side<0),sp=P.find(l=>l.side<0);if(sc&&sp)return pre+(sc.K===sp.K?'Iron butterfly':'Iron condor');return pre+(C.find(l=>l.side>0).K===P.find(l=>l.side>0).K?'Long iron butterfly':'Long iron condor')}
+  if(n===3&&(C.length===3||P.length===3))return pre+'Butterfly';
+  return pre+'Combo ('+n+' legs)'}
+const realised=id=>{const j=db.journal.filter(x=>x.tradeId===id);return{n:j.length,pnl:j.reduce((a,x)=>a+x.pnl,0)}};
+const legLabel=(l,s0)=>`${l.side<0?'Short':'Long'} ${s0||sym} ${+n0(l.K).toFixed(2)} ${l.type==='C'?'call':'put'} ${shortD(l.exp)}${String(l.exp).slice(0,4)!==String(new Date().getFullYear())?' '+String(l.exp).slice(0,4):''}`;
+const intr=(l,S)=>l.type==='C'?Math.max(S-n0(l.K),0):Math.max(n0(l.K)-S,0);
+let cdLegs=[];
+function exitGuess(l){return daysTo(l)<=0?intr(l,spot):parts(l).px}
+function openClose(idx){cdLegs=legs.map((l,i)=>({i,l})).filter(x=>ok(x.l));if(!cdLegs.length){$('msg').className='dn';$('msg').textContent='No open legs to close.';return}
+  $('cdSub').textContent=' · '+(activeTrade()?activeTrade().name:sym);$('cdDate').value=today();$('cdSpot').value=spot?spot.toFixed(2):'';$('cdFees').value='0';$('cdNote').value='';delete $('cdGrpName').dataset.touched;$('cdGrp').checked=true;
+  $('cdRows').innerHTML=cdLegs.map(({i,l})=>{const on=!idx||idx.includes(i),g=exitGuess(l);return`<tr data-i="${i}"><td><input type="checkbox" class="ck"${on?' checked':''} aria-label="Close this leg" style="width:20px;min-height:20px"></td><td style="text-align:left">${esc(legLabel(l))}</td><td class="num">${n0(l.qty)}</td>
+    <td><input type="number" class="q" min="1" max="${n0(l.qty)}" step="1" value="${n0(l.qty)}" style="width:80px"></td><td class="num">${n0(l.entry).toFixed(2)}</td><td><input type="number" class="x" step="0.01" value="${g.toFixed(2)}" style="width:100px"></td><td class="num dim">${g.toFixed(2)}</td><td class="num pl"></td></tr>`}).join('');
+  cdCalc();$('closeD').showModal()}
+function cdCalc(){let tot=0,any=false;const fees=n0($('cdFees').value);
+  [...$('cdRows').rows].forEach(r=>{const l=legs[+r.dataset.i],on=r.querySelector('.ck').checked,q=Math.min(Math.max(Math.round(n0(r.querySelector('.q').value)),0),n0(l.qty)),x=n0(r.querySelector('.x').value),p=l.side*q*db.mult*(x-n0(l.entry));
+    r.querySelector('.pl').textContent=on?fp(p):'';r.querySelector('.pl').className='num pl '+(on?cls(p):'');r.style.opacity=on?1:.5;if(on&&q>0){tot+=p;any=true}});
+  tot-=any?fees:0;$('cdTot').textContent=any?fp(tot):'—';$('cdTot').className='num '+(any?cls(tot):'');
+  const sel=[...$('cdRows').rows].filter(r=>r.querySelector('.ck').checked).map(r=>legs[+r.dataset.i]);$('cdGrpW').style.display=sel.length>=2?'flex':'none';
+  if(sel.length>=2&&!$('cdGrpName').dataset.touched)$('cdGrpName').value=stratName(sel.map(l=>({...l,K:n0(l.K)})),sym)}
+$('cdRows').addEventListener('input',cdCalc);$('cdRows').addEventListener('change',cdCalc);$('cdGrpName').oninput=()=>{$('cdGrpName').dataset.touched=1};$('cdFees').oninput=cdCalc;
+$('cdCancel').onclick=()=>$('closeD').close();
+$('closeAll').onclick=()=>openClose(null);
+$('cdF').onsubmit=e=>{e.preventDefault();const rows=[...$('cdRows').rows].filter(r=>r.querySelector('.ck').checked).map(r=>{const i=+r.dataset.i,l=legs[i];return{i,l,q:Math.min(Math.round(n0(r.querySelector('.q').value)),n0(l.qty)),x:n0(r.querySelector('.x').value)}}).filter(o=>o.q>0);
+  if(!rows.length){$('cdTot').textContent='Tick at least one leg with a quantity';$('cdTot').className='dn';return}
+  const fees=n0($('cdFees').value),totQ=rows.reduce((a,o)=>a+o.q,0),xd=$('cdDate').value||today(),xs=n0($('cdSpot').value)||spot,t=activeTrade(),note=$('cdNote').value.trim().slice(0,300);
+  let gid=null;if(rows.length>=2&&$('cdGrp').checked){gid=uid();db.groups[gid]={name:($('cdGrpName').value.trim()||stratName(rows.map(o=>({...o.l,K:n0(o.l.K)})),sym)).slice(0,80),created:Date.now()}}
+  for(const o of rows){const l=o.l,fee=fees*o.q/totQ,gross=l.side*o.q*db.mult*(o.x-n0(l.entry));
+    db.journal.push({id:uid(),tradeId:db.active,tradeName:t?t.name:sym,sym,type:l.type,side:l.side,K:n0(l.K),exp:l.exp,qty:o.q,mult:db.mult,entry:n0(l.entry),exit:o.x,edate:l.edate||'',xdate:xd,spotEntry:n0(l.ref),spotExit:xs,iv:n0(l.iv),fees:+fee.toFixed(2),pnl:+(gross-fee).toFixed(2),note,grp:gid||undefined,leg:JSON.parse(JSON.stringify({...l,qty:o.q})),at:Date.now()})}
+  const closed=new Map(rows.map(o=>[o.i,o.q]));legs=legs.filter((l,i)=>{if(!closed.has(i))return true;l.qty=n0(l.qty)-closed.get(i);delete l.mk;return l.qty>0});
+  $('closeD').close();drawLegs();save();render();drawLog();
+  const R=rows.reduce((a,o)=>a+o.l.side*o.q*db.mult*(o.x-n0(o.l.entry)),0)-fees;$('msg').className=R>=0?'up':'dn';$('msg').textContent=`Logged ${rows.length} closed leg${rows.length>1?'s':''}: realised ${fp(R)}. See the trade log (key 0).`;
+  const pl=$('p-log');pl.classList.remove('flash');void pl.offsetWidth;pl.classList.add('flash')};
+let logArm=null;
+function logRows(){const f=$('logF').value;return db.journal.filter(x=>f==='all'||(f==='sym'?x.sym===sym:x.tradeId===db.active)).sort((a,b)=>(b.xdate||'').localeCompare(a.xdate||'')||b.at-a.at)}
+const openG=new Set();
+function logItems(){const rows=logRows(),map=new Map(),items=[];
+  for(const x of rows){if(x.grp&&db.groups[x.grp]&&db.journal.filter(j=>j.grp===x.grp).length>1){if(!map.has(x.grp)){const it={g:x.grp,legs:[]};map.set(x.grp,it);items.push(it)}map.get(x.grp).legs.push(x)}else items.push({x})}
+  return items}
+const iPnl=it=>it.x?it.x.pnl:it.legs.reduce((a,x)=>a+x.pnl,0),iFees=it=>it.x?it.x.fees:it.legs.reduce((a,x)=>a+x.fees,0),
+  iCost=it=>(it.x?[it.x]:it.legs).reduce((a,x)=>a+Math.abs(x.entry*x.qty*x.mult),0),iIds=it=>(it.x?[it.x]:it.legs).map(x=>x.id);
+const heldD=x=>x.edate?Math.max(0,Math.round((new Date(x.xdate+'T12:00')-new Date(x.edate+'T12:00'))/864e5)):null;
+function drawLog(){const el=$('logT');if(!el)return;const items=logItems(),pn=items.map(iPnl),w=pn.filter(v=>v>0),lo=pn.filter(v=>v<0),tot=pn.reduce((a,v)=>a+v,0),nLegs=items.reduce((a,it)=>a+(it.x?1:it.legs.length),0);
+  const st=[['Realised P&L',items.length?fp(tot):'—',cls(tot)],['Trades',items.length?`${items.length}${nLegs>items.length?' ('+nLegs+' legs)':''}`:'0',''],['Win rate',items.length?Math.round(w.length/items.length*100)+'%':'—',''],['Avg win',w.length?fp(w.reduce((a,v)=>a+v,0)/w.length):'—','up'],['Avg loss',lo.length?fp(lo.reduce((a,v)=>a+v,0)/lo.length):'—','dn'],
+    ['Best',items.length?fp(Math.max(...pn)):'—',items.length?cls(Math.max(...pn)):''],['Worst',items.length?fp(Math.min(...pn)):'—',items.length?cls(Math.min(...pn)):''],['Fees paid',items.length?fm(items.reduce((a,it)=>a+iFees(it),0),2):'—','']];
+  $('logSum').innerHTML=st.map(([a,b,c])=>`<div><span>${a}</span><b class="${c}">${esc(b)}</b></div>`).join('');
+  if(!items.length){el.innerHTML='<tbody><tr><td class="dim">No closed trades yet. Press CLOSE on a leg to sell (or buy) to close and log it here.</td></tr></tbody>';pairBtn();return}
+  const legRow=(x,child)=>{const hd=heldD(x),c=Math.abs(x.entry*x.qty*x.mult),ret=c?x.pnl/c*100:0;
+    return`<tr class="${child?'gc':''}"><td>${child?'':`<input type="checkbox" class="lsel" data-ids="${x.id}" aria-label="Select for pairing">`}</td><td class="num">${esc(x.xdate)}</td><td style="text-align:left;white-space:nowrap">${esc(legLabel(x,x.sym))}${child?'':`<div class="dim" style="font-size:11px">${esc(x.tradeName)}</div>`}</td><td class="num">${x.qty}</td><td class="num">${x.entry.toFixed(2)}</td><td class="num">${x.exit.toFixed(2)}</td><td class="num">${hd==null?'—':hd+'d'}</td>
+    <td class="num dim">${x.spotEntry?x.spotEntry.toFixed(2):'—'} → ${x.spotExit?x.spotExit.toFixed(2):'—'}</td><td class="num dim">${x.fees?fm(x.fees,2):'—'}</td><td class="num ${cls(x.pnl)}">${child?'':'<b>'}${esc(fp(x.pnl,2))}${child?'':'</b>'}</td><td class="num ${cls(x.pnl)}">${ret>=0?'+':''}${ret.toFixed(1)}%</td>
+    <td class="nt">${esc(x.note||'')}</td><td style="white-space:nowrap"><button data-reo="${x.id}" title="Put this leg back into its tab as open">Reopen</button> <button data-ldel="${x.id}" class="${logArm===x.id?'warn':''}" title="Delete from log">${logArm===x.id?'DELETE?':'×'}</button></td></tr>`};
+  el.innerHTML='<thead><tr><th></th><th>Closed</th><th style="text-align:left">Position</th><th>Qty</th><th>Entry</th><th>Exit</th><th>Held</th><th>Stock in → out</th><th>Fees</th><th>P&amp;L</th><th>Return</th><th style="text-align:left">Note</th><th></th></tr></thead><tbody>'+
+    items.map(it=>{if(it.x)return legRow(it.x,false);const L2=it.legs,g=db.groups[it.g],p=iPnl(it),c=iCost(it),ret=c?p/c*100:0,op=openG.has(it.g),
+      paid=L2.reduce((a,x)=>a+x.side*x.entry*x.qty*x.mult,0),got=L2.reduce((a,x)=>a+x.side*x.exit*x.qty*x.mult,0),hd=Math.max(...L2.map(x=>heldD(x)??0)),
+      xd=L2.map(x=>x.xdate).sort().at(-1),f=iFees(it),notes=[...new Set(L2.map(x=>x.note).filter(Boolean))].join(' · '),
+      legs2=L2.map(x=>`${x.side<0?'−':''}${+x.K.toFixed(2)}${x.type} ${shortD(x.exp)}`).join(' + ');
+      return`<tr class="gh"><td><input type="checkbox" class="lsel" data-ids="${iIds(it).join(',')}" aria-label="Select for pairing"></td><td class="num">${esc(xd)}</td><td style="text-align:left;white-space:nowrap"><button class="tg" data-tg="${it.g}" aria-expanded="${op}" aria-label="Show legs">${op?'▾':'▸'}</button><b class="amb">${esc(g.name)}</b><div class="dim" style="font-size:11px;padding-left:22px">${esc(legs2)}</div></td>
+        <td class="num">${L2.length} legs</td><td class="num" title="Net premium paid (negative = received)">${paid>=0?'paid ':'got '}${esc(fm(Math.abs(paid)))}</td><td class="num" title="Net received on closing (negative = paid)">${got>=0?'got ':'paid '}${esc(fm(Math.abs(got)))}</td><td class="num">${hd}d</td>
+        <td class="num dim">${L2[0].spotEntry?L2[0].spotEntry.toFixed(2):'—'} → ${L2[0].spotExit?L2[0].spotExit.toFixed(2):'—'}</td><td class="num dim">${f?fm(f,2):'—'}</td><td class="num ${cls(p)}"><b>${esc(fp(p,2))}</b></td><td class="num ${cls(p)}">${ret>=0?'+':''}${ret.toFixed(1)}%</td><td class="nt">${esc(notes)}</td>
+        <td style="white-space:nowrap"><button data-gren="${it.g}" title="Rename">✎</button> <button data-unpair="${it.g}" title="Split back into separate legs">Unpair</button> <button data-reog="${it.g}" title="Put all legs back into their tab as open">Reopen</button> <button data-gdel="${it.g}" class="${logArm===it.g?'warn':''}" title="Delete this trade from the log">${logArm===it.g?'DELETE?':'×'}</button></td></tr>`+
+        (op?L2.map(x=>legRow(x,true)).join(''):'')}).join('')+'</tbody>';pairBtn()}
+function pairBtn(){const n=[...$('logT').querySelectorAll('.lsel:checked')].reduce((a,c)=>a+c.dataset.ids.split(',').length,0);$('logPair').disabled=n<2;$('logPair').textContent=n>=2?`Pair ${n} legs`:'Pair selected';
+  const ids=[...$('logT').querySelectorAll('.lsel:checked')].flatMap(c=>c.dataset.ids.split(','));$('logPairName').placeholder=ids.length>=2?stratName(db.journal.filter(x=>ids.includes(x.id)),(db.journal.find(x=>x.id===ids[0])||{}).sym):'Name (optional)'}
+$('logF').onchange=drawLog;
+$('logT').addEventListener('change',e=>{if(e.target.classList.contains('lsel'))pairBtn()});
+$('logPair').onclick=()=>{const ids=[...$('logT').querySelectorAll('.lsel:checked')].flatMap(c=>c.dataset.ids.split(','));if(ids.length<2)return;const es=db.journal.filter(x=>ids.includes(x.id));
+  if(new Set(es.map(x=>x.sym)).size>1){$('msg').className='dn';$('msg').textContent='Only legs on the same ticker can be paired.';return}
+  const old=new Set(es.map(x=>x.grp).filter(Boolean)),gid=uid();db.groups[gid]={name:($('logPairName').value.trim()||stratName(es,es[0].sym)).slice(0,80),created:Date.now()};es.forEach(x=>x.grp=gid);
+  old.forEach(g=>{if(!db.journal.some(x=>x.grp===g))delete db.groups[g]});$('logPairName').value='';openG.delete(gid);save();drawLog();$('msg').className='up';$('msg').textContent=`Paired ${es.length} legs as "${db.groups[gid].name}".`};
+async function reopenIds(ids){const es=db.journal.filter(x=>ids.includes(x.id));if(!es.length)return;let target=null;
+  for(const x of es){let t=db.trades.find(q=>q.id===x.tradeId);if(!t){t=newTrade(x.sym,x.tradeName);t.id=x.tradeId||t.id;db.trades.push(t)}const lg={...x.leg};delete lg.mk;
+    if(t.id===db.active&&t.sym===sym){legs=legs.filter(l=>ok(l)&&(n0(l.entry)||n0(l.d)));legs.push(lg)}else{t.legs=t.legs.filter(l=>ok(l)&&(n0(l.entry)||n0(l.d)));t.legs.push(lg)}target=target||t}
+  db.journal=db.journal.filter(x=>!ids.includes(x.id));for(const g of Object.keys(db.groups))if(!db.journal.some(x=>x.grp===g))delete db.groups[g];
+  if(target.id!==db.active||target.sym!==sym)await switchTrade(target.id);else drawLegs();
+  save();render();drawLog();$('msg').className='amb';$('msg').textContent=`Reopened ${es.length} leg${es.length>1?'s':''} in tab "${target.name}".`}
+$('logT').addEventListener('click',async e=>{const d=e.target.dataset;
+  if(d.tg){openG.has(d.tg)?openG.delete(d.tg):openG.add(d.tg);drawLog();return}
+  if(d.ldel||d.gdel){const key=d.ldel||d.gdel;if(logArm!==key){logArm=key;drawLog();setTimeout(()=>{if(logArm===key){logArm=null;drawLog()}},3000);return}
+    logArm=null;db.journal=db.journal.filter(x=>d.ldel?x.id!==key:x.grp!==key);for(const g of Object.keys(db.groups))if(!db.journal.some(x=>x.grp===g))delete db.groups[g];save();render();drawLog();return}
+  if(d.unpair){db.journal.forEach(x=>{if(x.grp===d.unpair)delete x.grp});delete db.groups[d.unpair];save();drawLog();return}
+  if(d.gren){const g=db.groups[d.gren];const b=e.target.closest('tr').querySelector('b.amb');const inp=document.createElement('input');inp.value=g.name;inp.style.width='220px';inp.setAttribute('aria-label','Trade name');b.replaceWith(inp);inp.focus();inp.select();
+    const done=k=>{if(inp.dataset.done)return;inp.dataset.done=1;const v=inp.value.trim();if(k&&v){g.name=v.slice(0,80);save()}drawLog()};inp.onkeydown=k=>{k.stopPropagation();if(k.key==='Enter')done(true);if(k.key==='Escape')done(false)};inp.onblur=()=>done(true);return}
+  if(d.reog){await reopenIds(db.journal.filter(x=>x.grp===d.reog).map(x=>x.id));return}
+  if(d.reo){await reopenIds([d.reo]);return}});
+$('logCsv').onclick=()=>{const items=logItems(),h=['close_date','ticker','trade','position','type','side','qty','multiplier','strike','expiry','entry_date','entry_price','exit_price','stock_at_entry','stock_at_exit','fees','pnl','return_pct','tab','note'];
+  const q=v=>{const t=String(v??'');return /[",\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t},ret=(p,c)=>c?(p/c*100).toFixed(2):'';
+  const leg=(x,tr)=>[x.xdate,x.sym,tr,legLabel(x,x.sym),x.type==='C'?'call':'put',x.side<0?'short':'long',x.qty,x.mult,x.K,x.exp,x.edate,x.entry,x.exit,x.spotEntry||'',x.spotExit||'',x.fees,x.pnl,ret(x.pnl,Math.abs(x.entry*x.qty*x.mult)),x.tradeName,x.note].map(q).join(',');
+  const lines=[h.join(',')];for(const it of items){if(it.x){lines.push(leg(it.x,''));continue}const g=db.groups[it.g],p=iPnl(it);
+    lines.push([it.legs.map(x=>x.xdate).sort().at(-1),it.legs[0].sym,g.name,'TOTAL ('+it.legs.length+' legs)','','',' ','','','','','','','','',iFees(it).toFixed(2),p.toFixed(2),ret(p,iCost(it)),it.legs[0].tradeName,''].map(q).join(','));it.legs.forEach(x=>lines.push(leg(x,g.name)))}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));a.download=`trade log ${today()}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+
+/* trade tabs */
+const shortD=x=>{const d=new Date(x+'T12:00');return isNaN(d)?'':d.getDate()+' '+d.toLocaleString('en-GB',{month:'short'})};
+function autoName(t){const ls=(t.legs||[]).filter(l=>ok(l)&&(n0(l.entry)||n0(l.d)));if(!ls.length)return`${t.sym} trade`;
+  const p=ls.map(l=>`${l.side<0?'−':''}${+n0(l.K).toFixed(2)}${l.type}`),ex=[...new Set(ls.map(l=>shortD(l.exp)))];
+  return`${t.sym} ${p.slice(0,3).join('+')}${p.length>3?'+'+(p.length-3):''} ${ex.length===1?ex[0]:ex[0]+'…'}`}
+const tradePnl=t=>t.sym===sym&&spot?t.legs.filter(ok).reduce((a,l)=>a+parts(l).pl,0):null;
+let delArm=null,renaming=null;
+function drawTabs(){const el=$('tabs');if(!el||renaming)return;
+  el.innerHTML='<span class="lbl">TRADES</span>'+db.trades.map(t=>{const on=t.id===db.active,lv=tradePnl(t),pl=lv!=null?lv:t.last&&t.last.pnl,stale=lv==null;
+    return`<div class="tab${on?' on':''}" role="button" tabindex="0" data-id="${t.id}" title="${esc(t.name)}${stale&&t.last?' · P&L as of '+new Date(t.last.at).toLocaleString():''}"><span class="nm">${esc(t.name)}</span>${pl!=null&&t.legs.some(ok)?`<span class="pl num ${cls(pl)}${stale?' old':''}">${esc(fp(pl))}</span>`:''}${(R=>R.n?`<span class="pl num ${cls(R.pnl)}" title="Realised from ${R.n} closed leg(s)">R ${esc(fp(R.pnl))}</span>`:'')(realised(t.id))}`+
+      (on?`<button data-act="ren" aria-label="Rename tab" title="Rename">✎</button><button data-act="dup" aria-label="Duplicate tab" title="Duplicate">⧉</button>`:'')+
+      `<button data-act="del" class="${delArm===t.id?'warn':''}" aria-label="Delete tab" title="Delete">${delArm===t.id?'DELETE?':'×'}</button></div>`}).join('')+
+    '<button class="newt" id="newT" title="New empty trade for the current ticker">+ NEW TRADE</button>'}
+async function switchTrade(id){if(!db.trades.some(t=>t.id===id))return;if(id===db.active&&activeTrade().sym===sym)return;syncT();db.active=id;const t=activeTrade();delArm=null;
+  if(t.sym!==sym){$('sym').value=t.sym;await load();if(sym!==t.sym)drawTabs();return}
+  legs=t.legs;if(!legs.length)legs.push(blank());drawLegs();drawAlerts();save();render();drawHist();
+  const ar=$('tabs').querySelector('.tab.on');if(ar)ar.scrollIntoView({block:'nearest',inline:'nearest'})}
+$('tabs').addEventListener('click',async e=>{if(e.target.id==='newT'){if(!sym)return;syncT();const t=newTrade(sym);db.trades.push(t);await switchTrade(t.id);return}
+  const chip=e.target.closest('.tab');if(!chip||renaming)return;const id=chip.dataset.id,act=e.target.dataset.act,t=db.trades.find(x=>x.id===id);
+  if(act==='del'){if(delArm!==id){delArm=id;drawTabs();setTimeout(()=>{if(delArm===id){delArm=null;drawTabs()}},3000);return}
+    delArm=null;db.trades=db.trades.filter(x=>x.id!==id);if(id===db.active){const nx=db.trades.filter(x=>x.sym===sym)[0]||db.trades[0];if(nx){db.active=null;await switchTrade(nx.id)}else{const n=newTrade(sym);db.trades.push(n);db.active=n.id;legs=n.legs;legs.push(blank());drawLegs();render()}}
+    ls.set('optTerm',db);drawTabs();return}
+  if(act==='dup'){syncT();const c=JSON.parse(JSON.stringify(t));c.id=uid();c.name=t.name+' copy';c.auto=false;c.created=c.updated=Date.now();db.trades.splice(db.trades.indexOf(t)+1,0,c);await switchTrade(c.id);return}
+  if(act==='ren'){renaming=id;const nm=chip.querySelector('.nm');const inp=document.createElement('input');inp.value=t.name;inp.setAttribute('aria-label','Tab name');nm.replaceWith(inp);inp.focus();inp.select();
+    const done=ok2=>{if(renaming!==id)return;renaming=null;const v=inp.value.trim();if(ok2&&v){t.name=v.slice(0,60);t.auto=false;save()}drawTabs()};
+    inp.onkeydown=k=>{if(k.key==='Enter')done(true);else if(k.key==='Escape')done(false);k.stopPropagation()};inp.onblur=()=>done(true);inp.onclick=k=>k.stopPropagation();return}
+  await switchTrade(id)});
+$('tabs').addEventListener('dblclick',e=>{const chip=e.target.closest('.tab');if(chip&&chip.dataset.id===db.active&&!renaming){const b=chip.querySelector('[data-act=ren]');if(b)b.click()}});
+$('tabs').addEventListener('keydown',e=>{const chip=e.target.closest('.tab');if(chip&&e.target===chip&&(e.key==='Enter'||e.key===' ')){e.preventDefault();switchTrade(chip.dataset.id)}});
+
+/* what-if + keys */
+[['h',x=>h=x],['v',x=>dv=x],['rg',x=>rg=x]].forEach(([id,f])=>$(id).addEventListener('input',e=>{f(+e.target.value);render()}));
+$('reset').onclick=()=>{h=dv=0;rg=25;$('h').value=0;$('v').value=0;$('rg').value=25;render()};
+const panes=['p-log','p-quote','p-pnl','p-chart','p-chain','p-legs','p-risk','p-scen','p-alrt','p-hist'];
+document.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea')||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==='/'){e.preventDefault();$('sym').focus();$('sym').select()}
+  else if((e.key==='['||e.key===']')&&db.trades.length>1&&!$('shot').open){const i=db.trades.findIndex(t=>t.id===db.active),n=db.trades.length;switchTrade(db.trades[(i+(e.key===']'?1:-1)+n)%n].id)}else if(/^[0-9]$/.test(e.key)&&!$('main').hidden&&!$('closeD').open)$(panes[+e.key]).scrollIntoView({behavior:'smooth'})});
+
+drawTabs();{const t=activeTrade(),s0=t?t.sym:db.last;if(s0){$('sym').value=s0;load()}else $('sym').focus()}
+}
+</script>
+</body></html>
