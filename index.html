@@ -40,6 +40,7 @@ table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border-bottom:1p
   <form class="cmd" id="cmdF"><span>&gt;</span><input id="sym" list="tk" autocomplete="off" placeholder="TICKER  e.g. AAPL" aria-label="Ticker"><button class="go" type="submit">GO</button></form>
   <datalist id="tk"></datalist>
   <select id="every" style="width:auto" aria-label="Auto-refresh"><option value="0">REFRESH OFF</option><option value="15">REFRESH 15S</option><option value="60" selected>REFRESH 1M</option><option value="300">REFRESH 5M</option></select>
+  <button id="bkBtn" style="width:auto" title="Save every tab, the trade log, alerts and settings to one file">Backup all</button><button id="rsBtn" style="width:auto" title="Load a backup file">Restore</button><input id="rsIn" type="file" accept=".json,application/json" hidden>
   <div class="stat"><span>MKT <b id="mkt">—</b></span><span>NEXT <b id="next">—</b></span><span>FMP <b id="calls">0</b>/250</span><span>CHAIN CR <b id="mdc">—</b></span><span><b id="clock"></b></span></div>
 </div>
 <nav class="fk" id="fk"><a href="#p-quote"><b>1</b>QUOTE</a><a href="#p-pnl"><b>2</b>P&amp;L</a><a href="#p-chart"><b>3</b>CHART</a><a href="#p-chain"><b>4</b>CHAIN</a><a href="#p-legs"><b>5</b>LEGS</a><a href="#p-risk"><b>6</b>RISK</a><a href="#p-scen"><b>7</b>SCENARIO</a><a href="#p-alrt"><b>8</b>ALERTS</a><a href="#p-hist"><b>9</b>HISTORY</a><a href="#p-log"><b>0</b>TRADE LOG</a></nav>
@@ -177,7 +178,7 @@ dialog#shot::backdrop{background:rgba(0,0,0,.75)}
 <dialog id="shot" aria-labelledby="shH"><h2 id="shH" style="margin:0;font-size:12px;background:#1a1206;color:var(--amb);padding:6px 10px;display:flex;justify-content:space-between">IMPORT OPTION FROM SCREENSHOT <span id="shQ" class="dim"></span></h2>
   <div class="shg"><div><img id="shImg" alt="Your screenshot"><div id="shBar"><i></i></div><div id="shStat" class="dim" style="font-size:12px"></div>
     <details style="margin-top:6px"><summary class="dim" style="font-size:12px;cursor:pointer">Text read from the image</summary><div id="shText"></div></details></div>
-  <form id="shF" method="dialog" novalidate><div id="shRowW" hidden style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><label style="display:grid;gap:2px;font-size:11px;color:var(--dim);flex:2 1 240px">ROW IN SCREENSHOT<select id="shRow"></select></label><label style="display:grid;gap:2px;font-size:11px;color:var(--dim);flex:1 1 120px">PREMIUM FROM<select id="shPx"><option value="last" selected>Last</option><option value="ask">Ask</option><option value="mid">Mid</option><option value="bid">Bid</option></select></label></div><div class="shf" id="shFields"></div>
+  <form id="shF" method="dialog" novalidate><div id="shRowW" hidden style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><label style="display:grid;gap:2px;font-size:11px;color:var(--dim);flex:2 1 240px">ROW IN SCREENSHOT<select id="shRow"></select></label><label style="display:grid;gap:2px;font-size:11px;color:var(--dim);flex:1 1 120px">PREMIUM FROM<select id="shPx"><option value="last" selected>Last</option><option value="ask">Ask</option><option value="mid">Mid</option><option value="bid">Bid</option></select></label><div id="shPxNote" class="amb" style="font-size:12px;align-self:end;flex:1 1 100%"></div></div><div class="shf" id="shFields"></div>
     <p class="dim" style="font-size:12px">Green = read from the screenshot, red = not found. Check every value before adding. If you fill in <b class="amb">Option price now</b> (Last/Mark), P&amp;L starts from it and the Greeks move it with the live stock price; otherwise set <b class="amb">Spot @ entry</b> to the stock price when you bought.</p>
     <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center"><button type="button" id="shSkip" style="margin-right:auto">Cancel</button><button type="submit" id="shAddNew" data-dest="new">Add as new tab</button><button type="submit" class="go" id="shAdd" data-dest="cur">Add to this trade</button></div><div id="shDestNote" class="dim" style="font-size:12px;margin-top:6px;text-align:right"></div></form></div></dialog>
 
@@ -512,7 +513,11 @@ function parseChainWords(words,band){
   for(const l of lines){for(const m of l.text.matchAll(/\b([A-Z]{1,5})\s*[:;]\s*\$?(\d[\d,]*\.?\d*)(?![\d.,]*\s*[%MKBmkb])/g)){if(STOP.has(m[1]))continue;tick=m[1];under=+m[2].replace(/,/g,'');break}if(tick)break}
   const rows=[];
   for(const l of lines){if(l.cy<=hdr.cy+tol)continue;const cells={C:{},P:{},_:{}};
-    for(const w of l.w){const v=num(w.t);if(v==null)continue;let bi=-1,bd=1e9;cols.forEach((c,i)=>{const d=Math.abs(c.cx-w.cx);if(d<bd){bd=d;bi=i}});if(bi<0)continue;const c=cols[bi];
+    for(const w of l.w){const cm=String(w.t).replace(/[,$]/g,'').match(/^(\d+(?:\.\d+)?)[\/|](\d+(?:\.\d+)?)$/);
+      if(cm){let bi=-1,bd=1e9;cols.forEach((c,i)=>{const d=Math.abs(c.cx-w.cx);if(d<bd){bd=d;bi=i}});if(bi>=0&&cols[bi].key==='K'&&cells._.K==null){
+        const a=cm[1],b=cm[2],same=a.replace('.','')===b.replace('.',''),pick=same?(a.includes('.')?a:b):null;
+        if(same){cells._.K=cells._.K2=+pick;(cells._.$=cells._.$||{}).K=pick;cells._.combo='straddle'}else{cells._.K=Math.min(+a,+b);cells._.K2=Math.max(+a,+b);(cells._.$=cells._.$||{}).K=String(cells._.K);cells._.combo='strangle'}}continue}
+      const v=num(w.t);if(v==null)continue;let bi=-1,bd=1e9;cols.forEach((c,i)=>{const d=Math.abs(c.cx-w.cx);if(d<bd){bd=d;bi=i}});if(bi<0)continue;const c=cols[bi];
       const bucket=c.side||'_';if(cells[bucket][c.key]==null){cells[bucket][c.key]=v;(cells[bucket].$=cells[bucket].$||{})[c.key]=w.t}}
     let K=cells._.K;if(!(K>0))continue;if(cells._.$&&cells._.$.K)(cells.C.$=cells.C.$||{}).K=(cells.P.$=cells.P.$||{}).K=cells._.$.K;
     const mk=(src,side)=>({K,side,$:src.$,y0:l.w.reduce((a,w)=>Math.min(a,w.y0),1e9),y1:l.w.reduce((a,w)=>Math.max(a,w.y1),0),cy:l.cy,...src});
@@ -522,9 +527,10 @@ function parseChainWords(words,band){
   for(const k of['K','bid','ask','last','mid','iv','d','g','t','v','rho','be']){const vals=rows.filter(r=>r[k]!=null&&r[k]!==0).map(r=>Math.abs(r[k])).sort((a,b)=>a-b);if(vals.length<2)continue;const med=vals[vals.length>>1];
     for(const r of rows){const raw=r.$&&r.$[k];if(r[k]==null||!raw||/\./.test(raw)||!med)continue;const dg=String(raw).replace(/[^0-9]/g,''),sg=r[k]<0?-1:1;if(dg.length<2)continue;let best=null;
       for(let i=1;i<dg.length;i++){const c=+(dg.slice(0,i)+'.'+dg.slice(i)),q=Math.abs(Math.log(c/med));if(best==null||q<best.q)best={c,q}}const q0=Math.abs(Math.log(Math.abs(r[k])/med));if(best&&best.q<q0&&best.q<1.2)r[k]=sg*best.c}}
+  rows.forEach(r=>{if(r.combo){r.side='S';if(r.combo==='straddle')r.K2=r.K}});
   rows.forEach(r=>{if(r.iv!=null&&r.iv<=3)r.iv*=100;if(!r.side)r.side=r.d!=null?(r.d<0?'P':'C'):null});
   {const ks=rows.map(r=>r.K).sort((a,b)=>a-b),mk2=ks[ks.length>>1];for(let i=rows.length-1;i>=0;i--)if(mk2&&(rows[i].K>mk2*1.6||rows[i].K<mk2/1.6))rows.splice(i,1)}
-  if(!dup){const nP=rows.filter(r=>r.side==='P').length,nC=rows.filter(r=>r.side==='C').length;if(nP!==nC){const sd=nP>nC?'P':'C';rows.forEach(r=>{r.side=sd;if(r.d!=null)r.d=sd==='P'?-Math.abs(r.d):Math.abs(r.d)})}}
+  if(!dup&&!rows.some(r=>r.combo)){const nP=rows.filter(r=>r.side==='P').length,nC=rows.filter(r=>r.side==='C').length;if(nP!==nC){const sd=nP>nC?'P':'C';rows.forEach(r=>{r.side=sd;if(r.d!=null)r.d=sd==='P'?-Math.abs(r.d):Math.abs(r.d)})}}
   let sel=-1;if(band){const cands=rows.map((r,i)=>({i,o:Math.min(r.y1,band.y1)-Math.max(r.y0,band.y0),r})).filter(x=>x.o>0);
     if(cands.length){if(dup&&band.x0!=null){const kc=cols[kIdx].cx,sideHL=((band.x0+band.x1)/2)<kc?'C':'P';const c2=cands.filter(x=>x.r.side===sideHL);sel=(c2[0]||cands[0]).i}else sel=cands.sort((a,b)=>b.o-a.o)[0].i}}
   return{rows,sel,tick,under,dup,cols:cols.map(c=>c.key),lines:lines.map(l=>({cy:l.cy,text:l.text}))}}
@@ -575,15 +581,15 @@ function parseShot(raw){
   if(o.entry!=null&&o.mark!=null&&o.entry>o.mark*50)delete o.entry,got.delete('entry');
   return{o,got}}
 
-const SF=[['tick','Ticker','text'],['type','Type','sel:C=Call,P=Put'],['side','Side','sel:1=Long (bought),-1=Short (sold)'],['qty','Contracts','num'],['K','Strike','num'],['exp','Expiry','date'],
+const SF=[['tick','Ticker','text'],['type','Type','sel:C=Call,P=Put,S=Straddle / strangle (call + put)'],['side','Side','sel:1=Long (bought),-1=Short (sold)'],['qty','Contracts','num'],['K','Strike','num'],['K2','Call strike (strangle)','num'],['exp','Expiry','date'],
   ['entry','Premium (avg cost)','num'],['mark','Option price now','num'],['under','Stock price in screenshot','num'],['iv','IV %','num'],['d','Delta','num'],['g','Gamma','num'],['t','Theta / day','num'],['v','Vega','num'],['ref','Spot @ entry','num'],['edate','Entry date','date']];
-function shotForm(o,got){$('shFields').innerHTML=SF.map(([k,lab,ty])=>{const v=o[k]??'',cl=got.has(k)?'got':(['tick','type','K','exp','entry'].includes(k)?'miss':'');
+function shotForm(o,got){const combo=o.type==='S';$('shFields').innerHTML=SF.filter(([k])=>k!=='K2'||combo).map(([k,lab0,ty])=>{const lab=combo?({K:'Put strike',entry:'Premium (call + put)',mark:'Straddle price now',d:'Delta (combined)',g:'Gamma (combined)',t:'Theta / day (combined)',v:'Vega (combined)'}[k]||lab0):lab0;const v=o[k]??'',cl=got.has(k)?'got':(['tick','type','K','exp','entry'].includes(k)?'miss':'');
   if(ty.startsWith('sel:'))return`<label class="${cl}">${lab}<select name="${k}">${ty.slice(4).split(',').map(x=>{const[a,b]=x.split('=');return`<option value="${a}"${String(v)===a?' selected':''}>${b}</option>`}).join('')}</select></label>`;
   return`<label class="${cl}">${lab}<input name="${k}" type="${ty==='num'?'number':ty}"${ty==='num'?' step="any"':''} value="${esc(v)}"${k==='tick'?' style="text-transform:uppercase"':''}></label>`}).join('')}
 function destOpts(){const t=activeTrade();$('shAdd').textContent=t?'Add to this trade':'Add leg';$('shDestNote').textContent=t?`"Add to this trade" puts it in the open tab: ${t.name}. A different ticker always gets its own tab.`:''}
 async function nextShot(){if(shotBusy||!shotQ.length)return;shotBusy=true;destOpts();const file=shotQ.shift(),dlg=$('shot');$('shQ').textContent=shotQ.length?`${shotQ.length} more queued`:'';
   const url=URL.createObjectURL(file);$('shImg').src=url;$('shText').textContent='';bar(0);$('shStat').textContent='Reading the screenshot… (first time loads the reader, about 10 seconds)';$('shStat').className='amb';
-  $('shRowW').hidden=true;$('shRowW').style.display='none';shCh=null;shotForm({tick:sym,type:'C',side:1,qty:1,ref:+spot.toFixed(2),edate:today()},new Set());$('shAdd').disabled=$('shAddNew').disabled=true;if(!dlg.open)dlg.showModal();
+  $('shRowW').hidden=true;$('shRowW').style.display='none';$('shPxNote').textContent='';shCh=null;shotForm({tick:sym,type:'C',side:1,qty:1,ref:+spot.toFixed(2),edate:today()},new Set());$('shAdd').disabled=$('shAddNew').disabled=true;if(!dlg.open)dlg.showModal();
   try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('not an image I can read'));i.src=url});
     const bd=findBand(img),cv=prep(img,bd),w=await getW(),{data}=await w.recognize(cv,{},{blocks:true,text:true});bar(100);$('shText').textContent=data.text;
     const toW=(d,dx,dy,sc)=>{const o=[];for(const b of d.blocks||[])for(const p of b.paragraphs)for(const l of p.lines)for(const wd of l.words)o.push({t:wd.text,x0:(wd.bbox.x0+dx)/sc,x1:(wd.bbox.x1+dx)/sc,y0:(wd.bbox.y0+dy)/sc,y1:(wd.bbox.y1+dy)/sc});return o};
@@ -603,14 +609,16 @@ let shCh=null;
 function chainShot(ch,text){shCh=ch;const pt=parseShot(text).o,ds=dates(text),fut=ds.filter(d=>d.v>=today());shCh.exp=(fut[0]||ds[0]||{}).v||'';
   {const yRow=(ch.rows[ch.sel>=0?ch.sel:0]||{}).y0??1e9,hd=(ch.lines||[]).filter(l=>l.cy<yRow).map(l=>({cy:l.cy,d:dates(l.text)[0]})).filter(x=>x.d).sort((a,b)=>b.cy-a.cy)[0];if(hd)shCh.exp=hd.d.v}shCh.tickGuess=!ch.tick;shCh.tick=ch.tick||sym;
   const atm=ch.under?ch.rows.reduce((b,r,i)=>Math.abs(r.K-ch.under)<Math.abs(ch.rows[b].K-ch.under)?i:b,0):0,sel=ch.sel>=0?ch.sel:atm;
-  $('shRow').innerHTML=ch.rows.map((r,i)=>`<option value="${i}"${i===sel?' selected':''}>${r.K} ${r.side==='P'?'put':'call'} · last ${r.last??'—'} · bid ${r.bid??'—'} / ask ${r.ask??'—'} · Δ ${r.d??'—'}${i===ch.sel?'  ◀ outlined':''}</option>`).join('');
+  $('shRow').innerHTML=ch.rows.map((r,i)=>`<option value="${i}"${i===sel?' selected':''}>${r.combo?r.K+'/'+r.K2+' '+r.combo:r.K+' '+(r.side==='P'?'put':'call')} · last ${r.last??'—'} · mid ${r.mid??'—'} · bid ${r.bid??'—'} / ask ${r.ask??'—'} · Δ ${r.d??'—'}${i===ch.sel?'  ◀ outlined':''}</option>`).join('');
   $('shRowW').hidden=false;$('shRowW').style.display='flex';fillRow();
-  $('shStat').textContent=`Read ${ch.rows.length} rows from the option chain${shCh.tickGuess?'':' for '+ch.tick}${ch.under?' (stock '+ch.under+')':''}. `+(ch.sel>=0?`Using the outlined ${ch.rows[ch.sel].K} row.`:`No outlined row found, so the at-the-money strike is picked: choose yours.`)+(shCh.exp?'':' Expiry not found: please enter it.')+(shCh.tickGuess?` Ticker isn't shown in this screenshot, so ${sym||'the loaded ticker'} is used: change it if that's wrong.`:'')+(ch.under?'':' Stock price not shown, so the live price is used.');
+  $('shStat').textContent=`Read ${ch.rows.length} rows from the option chain${shCh.tickGuess?'':' for '+ch.tick}${ch.under?' (stock '+ch.under+')':''}. `+(ch.rows.some(x=>x.combo)?'Straddle view: the row is added as a call and a put. ':'')+(ch.sel>=0?`Using the outlined ${ch.rows[ch.sel].combo?ch.rows[ch.sel].K+'/'+ch.rows[ch.sel].K2:ch.rows[ch.sel].K} row.`:`No outlined row found, so the at-the-money strike is picked: choose yours.`)+(shCh.exp?'':' Expiry not found: please enter it.')+(shCh.tickGuess?` Ticker isn't shown in this screenshot, so ${sym||'the loaded ticker'} is used: change it if that's wrong.`:'')+(ch.under?'':' Stock price not shown, so the live price is used.');
   $('shStat').className=ch.sel>=0&&shCh.exp?'up':'amb'}
-function fillRow(){if(!shCh)return;const r=shCh.rows[+$('shRow').value],pk=$('shPx').value,px=r[pk]??r.last??r.mid??r.ask,got=new Set();
-  const o={tick:shCh.tick,type:r.side||'C',side:1,qty:1,K:r.K,exp:shCh.exp,entry:px,mark:px,under:shCh.under||'',iv:r.iv!=null?+r.iv.toFixed(2):'',d:r.d??'',g:r.g??'',t:r.t??'',v:r.v??'',ref:shCh.under||+spot.toFixed(2),edate:today()};
-  for(const k of['tick','type','K','exp','entry','mark','under','iv','d','g','t','v','ref'])if(o[k]!==''&&o[k]!=null)got.add(k);if(shCh.tickGuess)got.delete('tick');shotForm(o,got)}
-$('shRow').onchange=fillRow;$('shPx').onchange=fillRow;
+function fillRow(){if(!shCh)return;const r=shCh.rows[+$('shRow').value],pk=$('shPx').value,px=r[pk]??r.mid??r.last??r.ask,got=new Set();
+  {const src=r[pk]!=null?pk:r.mid!=null?'mid':r.last!=null?'last':'ask',nm={last:'Last',mid:'Mid',ask:'Ask',bid:'Bid'};$('shPxNote').textContent=src!==pk?`${nm[pk]} is empty on this row, so ${nm[src]} (${px}) is used.`:''}
+  const o={tick:shCh.tick,type:r.combo?'S':(r.side||'C'),K2:r.K2??'',side:1,qty:1,K:r.K,exp:shCh.exp,entry:px,mark:px,under:shCh.under||'',iv:r.iv!=null?+r.iv.toFixed(2):'',d:r.d??'',g:r.g??'',t:r.t??'',v:r.v??'',ref:shCh.under||+spot.toFixed(2),edate:today()};
+  for(const k of['tick','type','K','K2','exp','entry','mark','under','iv','d','g','t','v','ref'])if(o[k]!==''&&o[k]!=null)got.add(k);if(shCh.tickGuess)got.delete('tick');shotForm(o,got)}
+$('shRow').onchange=fillRow;
+$('shFields').addEventListener('change',e=>{if(e.target.name==='type'){const F=Object.fromEntries(new FormData($('shF')).entries()),got=new Set([...$('shFields').querySelectorAll('label.got [name]')].map(x=>x.name));shotForm(F,got)}});$('shPx').onchange=fillRow;
 function queueShots(files){const im=[...files].filter(f=>/^image\//.test(f.type));if(!im.length)return;if(!sym){$('msg').className='dn';$('msg').textContent='Load a ticker first, then import the screenshot.';}shotQ.push(...im);nextShot()}
 $('shotBtn').onclick=()=>$('shotIn').click();
 $('pasteBtn').onclick=async()=>{try{if(!navigator.clipboard||!navigator.clipboard.read)throw 0;const items=await navigator.clipboard.read(),fs=[];
@@ -626,6 +634,16 @@ $('shF').onsubmit=async e=>{e.preventDefault();const F=Object.fromEntries(new Fo
   if(tk&&tk!==sym){$('shStat').textContent='Loading '+tk+'…';$('shStat').className='amb';$('sym').value=tk;await load();
     if(sym!==tk){$('sym').value=wasS;if(toNew){db.trades=db.trades.filter(x=>x.id!==db.active);db.active=wasA}$('shStat').textContent=`Couldn't load a price for "${tk}". Check the ticker in the form, then press Add leg again.`;$('shStat').className='dn';return}}
   $('shot').close();
+  if(F.type==='S'){const S0=n('under')>0?n('under'):spot,Kp=n('K'),Kc=n('K2')||Kp,iv=(n('iv')||30)/100,rr=db.r/100,qq=db.q/100,ex=F.exp,T=Math.max((Date.parse(ex+'T21:00:00Z')-Date.now())/864e5,0.02)/365;
+    const mc=bsG(true,S0,Kc,T,iv,rr,qq),mp=bsG(false,S0,Kp,T,iv,rr,qq),pc=bs(true,S0,Kc,T,iv,rr,qq),pp=bs(false,S0,Kp,T,iv,rr,qq),wc=pc+pp>0?pc/(pc+pp):.5;
+    const sp=(tot,a,b)=>{const s2=a+b;return s2?[tot*a/s2,tot*b/s2]:[tot/2,tot/2]};
+    const D=n('d')!==''?n('d'):mc.d+mp.d,adj=(D-(mc.d+mp.d))/2,[gc,gp]=n('g')!==''?sp(n('g'),mc.g,mp.g):[mc.g,mp.g],[tc,tp]=n('t')!==''?sp(n('t'),mc.t,mp.t):[mc.t,mp.t],[vc,vp]=n('v')!==''?sp(n('v'),mc.v,mp.v):[mc.v,mp.v];
+    const base={side:+F.side||1,qty:n('qty')||1,exp:ex,iv:n('iv'),ref:(refDefault?0:n('ref'))||+S0.toFixed(2),edate:F.edate||today(),at:F.edate&&F.edate!==today()?null:Date.now()},r4=x=>+(+x).toFixed(4);
+    const call={...base,type:'C',K:Kc,entry:+(n('entry')*wc).toFixed(2),d:r4(mc.d+adj),g:r4(gc),t:r4(tc),v:r4(vc)},put={...base,type:'P',K:Kp,entry:+(n('entry')*(1-wc)).toFixed(2),d:r4(mp.d+adj),g:r4(gp),t:r4(tp),v:r4(vp)};
+    if(n('mark')>0)for(const[l2,w2]of[[call,wc],[put,1-wc]])l2.mk={px:+(n('mark')*w2).toFixed(4),S:S0,d:l2.d,g:l2.g,t:l2.t,v:l2.v,at:Date.now(),src:'screenshot'};
+    legs=legs.filter(x=>ok(x)&&(n0(x.entry)||n0(x.d)));legs.push(call,put);drawLegs();save();render();
+    $('msg').className='up';$('msg').textContent=`Added ${base.side>0?'LONG':'SHORT'} ${base.qty} ${sym} ${Kp===Kc?Kp+' straddle':Kp+'/'+Kc+' strangle'} ${ex} as two legs: ${Kc} call at ${call.entry} + ${Kp} put at ${put.entry} (split of ${n('entry')}) in tab "${activeTrade().name}".`;
+    {const pl=$('p-legs');pl.classList.remove('flash');void pl.offsetWidth;pl.classList.add('flash');if(!shotQ.length)pl.scrollIntoView({behavior:'smooth',block:'nearest'})}shotBusy=false;setTimeout(nextShot,50);return}
   const c=F.type==='C',l={type:F.type,side:+F.side||1,qty:n('qty')||1,K:n('K'),exp:F.exp,entry:n('entry'),iv:n('iv'),d:n('d'),g:n('g'),t:n('t'),v:n('v'),ref:(refDefault?0:n('ref'))||+spot.toFixed(2),edate:F.edate||today(),at:F.edate&&F.edate!==today()?null:Date.now()};
   if(n('mark')>0){const e2=eff(l);l.mk={px:n('mark'),S:n('under')>0?n('under'):spot,d:e2.d,g:e2.g,t:e2.t,v:e2.v,at:Date.now(),src:'screenshot'}}
   legs=legs.filter(x=>ok(x)&&(n0(x.entry)||n0(x.d)));legs.push(l);drawLegs();save();render();
@@ -733,6 +751,20 @@ $('logCsv').onclick=()=>{const items=logItems(),h=['close_date','ticker','trade'
   const lines=[h.join(',')];for(const it of items){if(it.x){lines.push(leg(it.x,''));continue}const g=db.groups[it.g],p=iPnl(it);
     lines.push([it.legs.map(x=>x.xdate).sort().at(-1),it.legs[0].sym,g.name,'TOTAL ('+it.legs.length+' legs)','','',' ','','','','','','','','',iFees(it).toFixed(2),p.toFixed(2),ret(p,iCost(it)),it.legs[0].tradeName,''].map(q).join(','));it.legs.forEach(x=>lines.push(leg(x,g.name)))}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'}));a.download=`trade log ${today()}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+
+/* full backup / restore */
+$('bkBtn').onclick=()=>{save();const hist={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('optHist_'))hist[k]=ls.get(k)}}catch(e){}
+  const data={app:'options-pnl-terminal',version:1,savedAt:new Date().toISOString(),db,hist},a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download=`Options terminal backup ${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  $('msg').className='up';$('msg').textContent=`Backup saved: ${db.trades.length} tab${db.trades.length===1?'':'s'}, ${db.journal.length} logged leg${db.journal.length===1?'':'s'}. Keep the file somewhere safe (it's in your Downloads folder).`};
+let rsPending=null;
+$('rsBtn').onclick=()=>{if(rsPending){const d=rsPending;rsPending=null;$('rsBtn').textContent='Restore';$('rsBtn').classList.remove('go');
+    ls.set('optTerm',d.db);for(const[k,v]of Object.entries(d.hist||{}))if(k.startsWith('optHist_'))ls.set(k,v);location.reload();return}$('rsIn').click()};
+$('rsIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const d=JSON.parse(await f.text());if(d.app!=='options-pnl-terminal'||!d.db||!Array.isArray(d.db.trades))throw 0;
+    rsPending=d;$('rsBtn').textContent='Confirm restore';$('rsBtn').classList.add('go');$('msg').className='amb';
+    $('msg').textContent=`Backup from ${new Date(d.savedAt).toLocaleString()}: ${d.db.trades.length} tabs, ${(d.db.journal||[]).length} logged legs. Press CONFIRM RESTORE to replace what's here now (take a backup first if you want to keep it).`;
+    setTimeout(()=>{if(rsPending===d){rsPending=null;$('rsBtn').textContent='Restore';$('rsBtn').classList.remove('go')}},20000)}
+  catch(_){$('msg').className='dn';$('msg').textContent="That file isn't a backup from this tool."}};
 
 /* trade tabs */
 const shortD=x=>{const d=new Date(x+'T12:00');return isNaN(d)?'':d.getDate()+' '+d.toLocaleString('en-GB',{month:'short'})};
