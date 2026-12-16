@@ -40,7 +40,7 @@ table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border-bottom:1p
   <form class="cmd" id="cmdF"><span>&gt;</span><input id="sym" list="tk" autocomplete="off" placeholder="TICKER  e.g. AAPL" aria-label="Ticker"><button class="go" type="submit">GO</button></form>
   <datalist id="tk"></datalist>
   <select id="every" style="width:auto" aria-label="Auto-refresh"><option value="0">REFRESH OFF</option><option value="15">REFRESH 15S</option><option value="60" selected>REFRESH 1M</option><option value="300">REFRESH 5M</option></select>
-  <button id="bkBtn" style="width:auto" title="Save every tab, the trade log, alerts and settings to one file">Backup all</button><button id="rsBtn" style="width:auto" title="Load a backup file">Restore</button><input id="rsIn" type="file" accept=".json,application/json" hidden>
+  <button id="bkBtn" style="width:auto" title="Save every tab, the trade log, alerts and settings to one file">Backup all</button><button id="rsBtn" style="width:auto" title="Load a backup file">Restore</button><button id="csvBtn" style="width:auto" title="Import trades or positions from a CSV / TSV file (broker export or this tool's trade log)">Import CSV</button><input id="csvIn" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" hidden><input id="rsIn" type="file" accept=".json,application/json" hidden>
   <div class="stat"><span id="manTop" hidden style="background:var(--amb);color:#000;font-weight:600;padding:0 5px">MANUAL PRICE</span><span>MKT <b id="mkt">—</b></span><span>NEXT <b id="next">—</b></span><span>FMP <b id="calls">0</b>/250</span><span>CHAIN CR <b id="mdc">—</b></span><span><b id="clock"></b></span></div>
 </div>
 <nav class="fk" id="fk"><a href="#p-quote"><b>1</b>QUOTE</a><a href="#p-pnl"><b>2</b>P&amp;L</a><a href="#p-chart"><b>3</b>CHART</a><a href="#p-chain"><b>4</b>CHAIN</a><a href="#p-legs"><b>5</b>LEGS</a><a href="#p-risk"><b>6</b>RISK</a><a href="#p-scen"><b>7</b>SCENARIO</a><a href="#p-alrt"><b>8</b>ALERTS</a><a href="#p-hist"><b>9</b>HISTORY</a><a href="#p-log"><b>0</b>TRADE LOG</a></nav>
@@ -121,7 +121,7 @@ table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;border-bottom:1p
   .tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
   </style>
   <section class="p" id="p-legs"><h2>Option legs <span>per share, as your broker shows them</span></h2><div class="b">
-    <div class="scroll"><table class="legs"><thead><tr><th>Type</th><th>Side</th><th>Qty</th><th>Strike</th><th>Expiry</th><th title="Premium per share you paid (long) or received (short)">Premium</th><th title="Stock price when you opened the leg">Spot @ entry</th><th>Entry date</th><th>IV %</th><th>Delta</th><th>Gamma</th><th>Theta/d</th><th>Vega</th><th>DTE</th><th title="Live price minus spot at entry">Spot move</th><th title="● = anchored to the latest chain quote">Est px</th><th>P&amp;L</th><th></th></tr></thead><tbody id="legs"></tbody></table></div>
+    <div class="scroll"><table class="legs"><thead><tr><th>Type</th><th>Side</th><th>Qty</th><th>Strike</th><th>Expiry</th><th title="Premium per share you paid (long) or received (short)">Premium</th><th title="Stock price when you opened the leg">Spot @ entry</th><th>Entry date</th><th title="When you opened the leg, in your local time. Theta is only counted from here.">Entry time</th><th>IV %</th><th>Delta</th><th>Gamma</th><th>Theta/d</th><th>Vega</th><th>DTE</th><th title="Live price minus spot at entry">Spot move</th><th title="● = anchored to the latest chain quote">Est px</th><th>P&amp;L</th><th></th></tr></thead><tbody id="legs"></tbody></table></div>
     <div class="tools"><button id="add">+ Add leg</button><button id="closeAll" title="Close every open leg in this tab and log it">Close trade</button><button id="pasteBtn" class="go" title="Paste a screenshot from your clipboard (Ctrl+V / ⌘V also works anywhere on the page)">Paste screenshot</button><button id="shotBtn">Import file</button><input id="shotIn" type="file" accept="image/*" multiple hidden><button id="exp">Export</button><label class="dim" style="display:flex;align-items:center;gap:6px;font-size:12px">IMPORT<input id="imp" type="file" accept=".json,application/json" style="width:auto"></label>
       <span class="dim" style="font-size:12px;margin-left:auto">RATE % <input id="rate" type="number" step="0.1" style="width:70px;display:inline-block"> DIV % <input id="div" type="number" step="0.1" style="width:70px;display:inline-block"> MULT <input id="mult" type="number" style="width:70px;display:inline-block"></span></div>
     <p class="dim" style="font-size:12px;margin:8px 0 0">Premium = what you paid per share. Spot @ entry = stock price when you opened the leg. Live P&amp;L per share = delta × spot move + ½ × gamma × move² + theta × days held (+ vega × IV change), times contracts × 100. Leave a Greek blank and it is worked out from your IV, or from the premium if IV is blank too (grey figure in the box). Delta signs are fixed for you: calls positive, puts negative.</p></div></section>
@@ -156,6 +156,23 @@ dialog#closeD::backdrop{background:rgba(0,0,0,.75)}
 #closeD .row2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
 #closeD label.f{display:grid;gap:2px;font-size:11px;color:var(--dim);text-transform:uppercase}
 </style>
+<style>
+dialog#csvD{background:#0a0a0a;color:var(--txt);border:1px solid var(--amb);padding:0;width:min(1100px,97vw);max-height:94vh}
+dialog#csvD::backdrop{background:rgba(0,0,0,.75)}
+#csvD .cg{padding:10px;overflow:auto;max-height:calc(94vh - 40px)}
+#csvMap{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
+#csvMap label{display:grid;gap:2px;font-size:11px;color:var(--dim);text-transform:uppercase}#csvMap select{padding:3px 6px;min-height:30px;font-size:12px}
+#csvPrev td,#csvPrev th{font-size:12px;padding:3px 5px}#csvPrev .sk td{color:var(--dim)}
+#csvRes{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:8px 0}
+#csvRes div{background:var(--pan);padding:6px 8px}#csvRes span{display:block;font-size:11px;color:var(--dim);text-transform:uppercase}#csvRes b{font-size:16px}
+</style>
+<dialog id="csvD" aria-labelledby="csvH"><h2 id="csvH" style="margin:0;font-size:12px;background:#1a1206;color:var(--amb);padding:6px 10px">IMPORT CSV <span class="dim" id="csvName"></span></h2>
+  <div class="cg"><div id="csvSum" style="font-size:13px"></div>
+    <details id="csvMapW"><summary class="dim" style="font-size:12px;cursor:pointer;min-height:30px;display:flex;align-items:center">Columns used (change if something was matched wrongly)</summary><div id="csvMap"></div></details>
+    <div id="csvRes" class="num"></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin:4px 0 8px"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="csvOpen" checked style="width:18px;min-height:18px"> Add open positions as legs (a tab per ticker)</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="csvClosed" checked style="width:18px;min-height:18px"> Add closed round trips to the trade log</label></div>
+    <div class="scroll" style="max-height:38vh;overflow-y:auto"><table id="csvPrev"></table></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" id="csvCancel">Cancel</button><button type="button" class="go" id="csvGo">Import</button></div></div></dialog>
 <dialog id="closeD" aria-labelledby="cdH"><h2 id="cdH" style="margin:0;font-size:12px;background:#1a1206;color:var(--amb);padding:6px 10px">CLOSE POSITION &amp; LOG TRADE <span class="dim" id="cdSub"></span></h2>
   <form id="cdF" method="dialog" novalidate class="cg">
     <div class="scroll"><table><thead><tr><th>Close</th><th style="text-align:left">Leg</th><th>Open qty</th><th>Qty to close</th><th>Entry</th><th>Exit price</th><th>Est now</th><th>P&amp;L</th></tr></thead><tbody id="cdRows"></tbody></table></div>
@@ -259,16 +276,16 @@ $('cmdF').onsubmit=e=>{e.preventDefault();if(!actx)try{actx=new AudioContext()}c
 $('every').onchange=schedule;
 
 /* legs */
-const blank=()=>({type:'C',side:1,qty:1,K:Math.round(spot),exp:plusDays(30),entry:'',iv:'',d:'',g:'',t:'',v:'',ref:+spot.toFixed(2),edate:today(),at:Date.now()});
-const F=[['qty',1],['K',0.5],['exp','date'],['entry',0.01],['ref',0.01],['edate','date'],['iv',0.1],['d',0.01,1],['g',0.001,1],['t',0.01,1],['v',0.01,1]];
+const blank=()=>({type:'C',side:1,qty:1,K:Math.round(spot),exp:plusDays(30),entry:'',iv:'',d:'',g:'',t:'',v:'',ref:+spot.toFixed(2),edate:today(),etime:nowHM(),at:Date.now()});
+const F=[['qty',1],['K',0.5],['exp','date'],['entry',0.01],['ref',0.01],['edate','date'],['etime','time'],['iv',0.1],['d',0.01,1],['g',0.001,1],['t',0.01,1],['v',0.01,1]];
 function drawLegs(){
   $('legs').innerHTML=legs.map((l,i)=>`<tr data-i="${i}"><td><select data-f="type" aria-label="Type"><option value="C"${l.type==='C'?' selected':''}>CALL</option><option value="P"${l.type==='P'?' selected':''}>PUT</option></select></td>
   <td><select data-f="side" aria-label="Side"><option value="1"${l.side>0?' selected':''}>LONG</option><option value="-1"${l.side<0?' selected':''}>SHORT</option></select></td>
-  ${F.map(([k,st,gk])=>`<td${gk?' class="gk"':''}><input data-f="${k}" aria-label="${k}" ${st==='date'?'type="date" class="w"':`type="number" step="${st}"`} value="${esc(l[k]??'')}"></td>`).join('')}
+  ${F.map(([k,st,gk])=>`<td${gk?' class="gk"':''}><input data-f="${k}" aria-label="${k}" ${st==='time'?'type="time" style="min-width:96px"':st==='date'?'type="date" class="w"':`type="number" step="${st}"`} value="${esc(k==='etime'?shownTime(l):(l[k]??''))}"></td>`).join('')}
   <td class="num dte"></td><td class="num mv"></td><td class="num est"></td><td class="num pl"></td><td style="white-space:nowrap"><button data-close="${i}" aria-label="Close and log this leg" title="Sell/buy to close and log it" style="padding:4px 8px">Close</button> <button data-del="${i}" aria-label="Remove leg" title="Delete without logging" style="padding:4px 8px">×</button></td></tr>`).join('');
 }
 $('legs').addEventListener('input',e=>{const f=e.target.dataset.f;if(!f)return;const l=legs[e.target.closest('tr').dataset.i],v=e.target.value;
-  l[f]=(f==='type'||f==='exp'||f==='edate')?v:(v===''?'':+v);if(f==='edate'&&v!==today())l.at=null;delete l.mk;if(['type','K','exp'].includes(f))delete l.osym;save();render()});
+  l[f]=(f==='type'||f==='exp'||f==='edate'||f==='etime')?v:(v===''?'':+v);if(f==='edate'&&v!==today())l.at=null;if(f==='edate'&&!l.etime){l.etime=hm(new Date(usOpen(v)));const ti=e.target.closest('tr').querySelector('[data-f=etime]');if(ti)ti.value=l.etime}delete l.mk;if(['type','K','exp'].includes(f))delete l.osym;save();render()});
 $('legs').addEventListener('click',e=>{if(e.target.dataset.close!=null){openClose([+e.target.dataset.close]);return}const d=e.target.dataset.del;if(d==null)return;legs.splice(+d,1);drawLegs();save();render()});
 $('add').onclick=()=>{legs.push(blank());drawLegs();save();render()};
 [['rate','r'],['div','q'],['mult','mult']].forEach(([id,k])=>{$(id).value=db[k];$(id).oninput=e=>{db[k]=+e.target.value;save();render()}});
@@ -282,7 +299,11 @@ $('imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=J
 const daysTo=l=>Math.max((Date.parse(l.exp+'T21:00:00Z')-Date.now())/864e5,0);
 const daysHeld=l=>Math.max((Date.now()-entryMs(l))/864e5,0);
 const refOf=l=>n0(l.ref)||spot;
-const entryMs=l=>l.at&&ymd(new Date(l.at))===l.edate?l.at:Date.parse((l.edate||today())+'T14:30:00Z');
+const hm=d=>pad(d.getHours())+':'+pad(d.getMinutes()),nowHM=()=>hm(new Date());
+// 9:30 New York on a given date, as a timestamp (handles US daylight saving)
+function usOpen(ds){for(const z of['13:30','14:30']){const t=Date.parse(ds+'T'+z+':00Z'),p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date(t)),hh=+p.find(x=>x.type==='hour').value,mm=+p.find(x=>x.type==='minute').value;if(hh===9&&mm===30)return t}return Date.parse(ds+'T14:30:00Z')}
+const entryMs=l=>{const ds=l.edate||today();if(l.etime&&/^\d{1,2}:\d{2}$/.test(l.etime)){const t=Date.parse(ds+'T'+l.etime.padStart(5,'0'));if(!isNaN(t))return t}return l.at&&ymd(new Date(l.at))===ds?l.at:usOpen(ds)};
+const shownTime=l=>l.etime||hm(new Date(entryMs(l)));
 const has=x=>x!==''&&x!=null&&isFinite(+x);
 // effective Greeks per share: yours where entered, else Black-Scholes from your IV (or the IV implied by your premium); signs normalised
 function eff(l){const c=l.type==='C',S=refOf(l),K=n0(l.K),T=Math.max((Date.parse(l.exp+'T21:00:00Z')-entryMs(l))/864e5,0)/365,r=db.r/100,q=db.q/100;
@@ -461,7 +482,7 @@ function drawChain(){if(!chain)return;const by={};chain.rows.forEach(r=>{(by[r.K
 $('chain').addEventListener('click',e=>{const o=e.target.dataset.o;if(!o||!chain)return;const r=chain.rows.find(x=>x.o===o),s=+e.target.dataset.s;
   const px=r.mid||(r.bid&&r.ask?(r.bid+r.ask)/2:r.last);
   legs=legs.filter(l=>ok(l)&&(n0(l.entry)||n0(l.d)));
-  legs.push({type:r.side==='call'?'C':'P',side:s,qty:1,K:r.K,exp:chain.ex,entry:+px.toFixed(2),iv:+(r.iv*100).toFixed(2),d:+r.d.toFixed(4),g:+r.g.toFixed(4),t:+r.t.toFixed(4),v:+r.v.toFixed(4),ref:+r.S.toFixed(2),edate:today(),at:Date.now(),osym:r.o,mk:{px,S:r.S,d:r.d,g:r.g,t:r.t,v:r.v,at:Date.now(),q:r.u}});
+  legs.push({type:r.side==='call'?'C':'P',side:s,qty:1,K:r.K,exp:chain.ex,entry:+px.toFixed(2),iv:+(r.iv*100).toFixed(2),d:+r.d.toFixed(4),g:+r.g.toFixed(4),t:+r.t.toFixed(4),v:+r.v.toFixed(4),ref:+r.S.toFixed(2),edate:today(),etime:nowHM(),at:Date.now(),osym:r.o,mk:{px,S:r.S,d:r.d,g:r.g,t:r.t,v:r.v,at:Date.now(),q:r.u}});
   drawLegs();save();render();cmsg(`Added ${s>0?'LONG':'SHORT'} 1 ${sym} ${r.K} ${r.side} ${chain.ex} at ${px.toFixed(2)}. Edit contracts or entry price in the legs table if your fill differs.`,'up')});
 function applyMarks(rows,chainOnly){let n=0;L().forEach(l=>{if(chainOnly&&!(l.osym&&l.mk))return;const o=l.osym||occ(l),r=rows.find(x=>x.o===o);if(!r)return;const px=r.mid||(r.bid&&r.ask?(r.bid+r.ask)/2:r.last);if(!(px>0))return;
   l.osym=o;l.mk={px,S:r.S,d:r.d,g:r.g,t:r.t,v:r.v,at:Date.now(),q:r.u};n++});return n}
@@ -584,14 +605,14 @@ function parseShot(raw){
   return{o,got}}
 
 const SF=[['tick','Ticker','text'],['type','Type','sel:C=Call,P=Put,S=Straddle / strangle (call + put)'],['side','Side','sel:1=Long (bought),-1=Short (sold)'],['qty','Contracts','num'],['K','Strike','num'],['K2','Call strike (strangle)','num'],['exp','Expiry','date'],
-  ['entry','Premium (avg cost)','num'],['mark','Option price now','num'],['under','Stock price in screenshot','num'],['iv','IV %','num'],['d','Delta','num'],['g','Gamma','num'],['t','Theta / day','num'],['v','Vega','num'],['ref','Spot @ entry','num'],['edate','Entry date','date']];
+  ['entry','Premium (avg cost)','num'],['mark','Option price now','num'],['under','Stock price in screenshot','num'],['iv','IV %','num'],['d','Delta','num'],['g','Gamma','num'],['t','Theta / day','num'],['v','Vega','num'],['ref','Spot @ entry','num'],['edate','Entry date','date'],['etime','Entry time (your time)','time']];
 function shotForm(o,got){const combo=o.type==='S';$('shFields').innerHTML=SF.filter(([k])=>k!=='K2'||combo).map(([k,lab0,ty])=>{const lab=combo?({K:'Put strike',entry:'Premium (call + put)',mark:'Straddle price now',d:'Delta (combined)',g:'Gamma (combined)',t:'Theta / day (combined)',v:'Vega (combined)'}[k]||lab0):lab0;const v=o[k]??'',cl=got.has(k)?'got':(['tick','type','K','exp','entry'].includes(k)?'miss':'');
   if(ty.startsWith('sel:'))return`<label class="${cl}">${lab}<select name="${k}">${ty.slice(4).split(',').map(x=>{const[a,b]=x.split('=');return`<option value="${a}"${String(v)===a?' selected':''}>${b}</option>`}).join('')}</select></label>`;
   return`<label class="${cl}">${lab}<input name="${k}" type="${ty==='num'?'number':ty}"${ty==='num'?' step="any"':''} value="${esc(v)}"${k==='tick'?' style="text-transform:uppercase"':''}></label>`}).join('')}
 function destOpts(){const t=activeTrade();$('shAdd').textContent=t?'Add to this trade':'Add leg';$('shDestNote').textContent=t?`"Add to this trade" puts it in the open tab: ${t.name}. A different ticker always gets its own tab.`:''}
 async function nextShot(){if(shotBusy||!shotQ.length)return;shotBusy=true;destOpts();const file=shotQ.shift(),dlg=$('shot');$('shQ').textContent=shotQ.length?`${shotQ.length} more queued`:'';
   const url=URL.createObjectURL(file);$('shImg').src=url;$('shText').textContent='';bar(0);$('shStat').textContent='Reading the screenshot… (first time loads the reader, about 10 seconds)';$('shStat').className='amb';
-  $('shRowW').hidden=true;$('shRowW').style.display='none';$('shPxNote').textContent='';shCh=null;shotForm({tick:sym,type:'C',side:1,qty:1,ref:+spot.toFixed(2),edate:today()},new Set());$('shAdd').disabled=$('shAddNew').disabled=true;if(!dlg.open)dlg.showModal();
+  $('shRowW').hidden=true;$('shRowW').style.display='none';$('shPxNote').textContent='';shCh=null;shotForm({tick:sym,type:'C',side:1,qty:1,ref:+spot.toFixed(2),edate:today(),etime:nowHM()},new Set());$('shAdd').disabled=$('shAddNew').disabled=true;if(!dlg.open)dlg.showModal();
   try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('not an image I can read'));i.src=url});
     const bd=findBand(img),cv=prep(img,bd),w=await getW(),{data}=await w.recognize(cv,{},{blocks:true,text:true});bar(100);$('shText').textContent=data.text;
     const toW=(d,dx,dy,sc)=>{const o=[];for(const b of d.blocks||[])for(const p of b.paragraphs)for(const l of p.lines)for(const wd of l.words)o.push({t:wd.text,x0:(wd.bbox.x0+dx)/sc,x1:(wd.bbox.x1+dx)/sc,y0:(wd.bbox.y0+dy)/sc,y1:(wd.bbox.y1+dy)/sc});return o};
@@ -602,7 +623,7 @@ async function nextShot(){if(shotBusy||!shotQ.length)return;shotBusy=true;destOp
       const extra=toW(r2.data,0,y0,cv.sc).map(q=>({...q,y0:Math.max(q.y0,bd.y0+1),y1:Math.min(q.y1,bd.y1-1)}));words=words.filter(q=>!(q.y0>=bd.y0-1&&q.y1<=bd.y1+1)).concat(extra);ch=parseChainWords(words,bd)}
     if(ch)ch.lines=ch.lines||[];
     if(ch&&ch.rows.length>=2){chainShot(ch,data.text);shotBusy=false;$('shAdd').disabled=$('shAddNew').disabled=false;return}
-    const{o,got}=parseShot(data.text);const base={tick:sym,type:'C',side:1,qty:1,ref:+spot.toFixed(2),edate:today()};shotForm({...base,...o},got);
+    const{o,got}=parseShot(data.text);const base={tick:sym,type:'C',side:1,qty:1,ref:+spot.toFixed(2),edate:today(),etime:nowHM()};shotForm({...base,...o},got);
     const miss=['tick','type','K','exp','entry'].filter(k=>!got.has(k));
     $('shStat').textContent=`Found ${got.size} values.`+(miss.length?` Please fill in: ${miss.map(k=>SF.find(x=>x[0]===k)[1]).join(', ')}.`:' Check them, then press Add leg.')+(o.note?' '+o.note:'');$('shStat').className=miss.length?'dn':'up'}
   catch(e){$('shStat').textContent='Could not read it: '+e.message+'. You can still type the values and add the leg.';$('shStat').className='dn'}
@@ -617,7 +638,7 @@ function chainShot(ch,text){shCh=ch;const pt=parseShot(text).o,ds=dates(text),fu
   $('shStat').className=ch.sel>=0&&shCh.exp?'up':'amb'}
 function fillRow(){if(!shCh)return;const r=shCh.rows[+$('shRow').value],pk=$('shPx').value,px=r[pk]??r.mid??r.last??r.ask,got=new Set();
   {const src=r[pk]!=null?pk:r.mid!=null?'mid':r.last!=null?'last':'ask',nm={last:'Last',mid:'Mid',ask:'Ask',bid:'Bid'};$('shPxNote').textContent=src!==pk?`${nm[pk]} is empty on this row, so ${nm[src]} (${px}) is used.`:''}
-  const o={tick:shCh.tick,type:r.combo?'S':(r.side||'C'),K2:r.K2??'',side:1,qty:1,K:r.K,exp:shCh.exp,entry:px,mark:px,under:shCh.under||'',iv:r.iv!=null?+r.iv.toFixed(2):'',d:r.d??'',g:r.g??'',t:r.t??'',v:r.v??'',ref:shCh.under||+spot.toFixed(2),edate:today()};
+  const o={tick:shCh.tick,type:r.combo?'S':(r.side||'C'),K2:r.K2??'',side:1,qty:1,K:r.K,exp:shCh.exp,entry:px,mark:px,under:shCh.under||'',iv:r.iv!=null?+r.iv.toFixed(2):'',d:r.d??'',g:r.g??'',t:r.t??'',v:r.v??'',ref:shCh.under||+spot.toFixed(2),edate:today(),etime:nowHM()};
   for(const k of['tick','type','K','K2','exp','entry','mark','under','iv','d','g','t','v','ref'])if(o[k]!==''&&o[k]!=null)got.add(k);if(shCh.tickGuess)got.delete('tick');shotForm(o,got)}
 $('shRow').onchange=fillRow;
 $('shFields').addEventListener('change',e=>{if(e.target.name==='type'){const F=Object.fromEntries(new FormData($('shF')).entries()),got=new Set([...$('shFields').querySelectorAll('label.got [name]')].map(x=>x.name));shotForm(F,got)}});$('shPx').onchange=fillRow;
@@ -640,18 +661,18 @@ $('shF').onsubmit=async e=>{e.preventDefault();const F=Object.fromEntries(new Fo
     const mc=bsG(true,S0,Kc,T,iv,rr,qq),mp=bsG(false,S0,Kp,T,iv,rr,qq),pc=bs(true,S0,Kc,T,iv,rr,qq),pp=bs(false,S0,Kp,T,iv,rr,qq),wc=pc+pp>0?pc/(pc+pp):.5;
     const sp=(tot,a,b)=>{const s2=a+b;return s2?[tot*a/s2,tot*b/s2]:[tot/2,tot/2]};
     const D=n('d')!==''?n('d'):mc.d+mp.d,adj=(D-(mc.d+mp.d))/2,[gc,gp]=n('g')!==''?sp(n('g'),mc.g,mp.g):[mc.g,mp.g],[tc,tp]=n('t')!==''?sp(n('t'),mc.t,mp.t):[mc.t,mp.t],[vc,vp]=n('v')!==''?sp(n('v'),mc.v,mp.v):[mc.v,mp.v];
-    const base={side:+F.side||1,qty:n('qty')||1,exp:ex,iv:n('iv'),ref:(refDefault?0:n('ref'))||+S0.toFixed(2),edate:F.edate||today(),at:F.edate&&F.edate!==today()?null:Date.now()},r4=x=>+(+x).toFixed(4);
+    const base={side:+F.side||1,qty:n('qty')||1,exp:ex,iv:n('iv'),ref:(refDefault?0:n('ref'))||+S0.toFixed(2),edate:F.edate||today(),etime:F.etime||nowHM(),at:F.edate&&F.edate!==today()?null:Date.now()},r4=x=>+(+x).toFixed(4);
     const call={...base,type:'C',K:Kc,entry:+(n('entry')*wc).toFixed(2),d:r4(mc.d+adj),g:r4(gc),t:r4(tc),v:r4(vc)},put={...base,type:'P',K:Kp,entry:+(n('entry')*(1-wc)).toFixed(2),d:r4(mp.d+adj),g:r4(gp),t:r4(tp),v:r4(vp)};
     if(n('mark')>0)for(const[l2,w2]of[[call,wc],[put,1-wc]])l2.mk={px:+(n('mark')*w2).toFixed(4),S:S0,d:l2.d,g:l2.g,t:l2.t,v:l2.v,at:Date.now(),src:'screenshot'};
     legs=legs.filter(x=>ok(x)&&(n0(x.entry)||n0(x.d)));legs.push(call,put);drawLegs();save();render();
     $('msg').className='up';$('msg').textContent=`Added ${base.side>0?'LONG':'SHORT'} ${base.qty} ${sym} ${Kp===Kc?Kp+' straddle':Kp+'/'+Kc+' strangle'} ${ex} as two legs: ${Kc} call at ${call.entry} + ${Kp} put at ${put.entry} (split of ${n('entry')}) in tab "${activeTrade().name}".`;
     {const pl=$('p-legs');pl.classList.remove('flash');void pl.offsetWidth;pl.classList.add('flash');if(!shotQ.length)pl.scrollIntoView({behavior:'smooth',block:'nearest'})}shotBusy=false;setTimeout(nextShot,50);return}
-  const c=F.type==='C',l={type:F.type,side:+F.side||1,qty:n('qty')||1,K:n('K'),exp:F.exp,entry:n('entry'),iv:n('iv'),d:n('d'),g:n('g'),t:n('t'),v:n('v'),ref:(refDefault?0:n('ref'))||+spot.toFixed(2),edate:F.edate||today(),at:F.edate&&F.edate!==today()?null:Date.now()};
+  const c=F.type==='C',l={type:F.type,side:+F.side||1,qty:n('qty')||1,K:n('K'),exp:F.exp,entry:n('entry'),iv:n('iv'),d:n('d'),g:n('g'),t:n('t'),v:n('v'),ref:(refDefault?0:n('ref'))||+spot.toFixed(2),edate:F.edate||today(),etime:F.etime||nowHM(),at:F.edate&&F.edate!==today()?null:Date.now()};
   if(n('mark')>0){const e2=eff(l);l.mk={px:n('mark'),S:n('under')>0?n('under'):spot,d:e2.d,g:e2.g,t:e2.t,v:e2.v,at:Date.now(),src:'screenshot'}}
   legs=legs.filter(x=>ok(x)&&(n0(x.entry)||n0(x.d)));legs.push(l);drawLegs();save();render();
   $('msg').className='up';$('msg').textContent=`Added ${l.side>0?'LONG':'SHORT'} ${l.qty} ${sym} ${l.K} ${c?'call':'put'} ${l.exp} from screenshot into tab "${activeTrade().name}".`;{const pl=$('p-legs');pl.classList.remove('flash');void pl.offsetWidth;pl.classList.add('flash');if(!shotQ.length)pl.scrollIntoView({behavior:'smooth',block:'nearest'})}shotBusy=false;setTimeout(nextShot,50)};
 document.addEventListener('dragover',e=>{if([...e.dataTransfer.items].some(i=>i.kind==='file'))e.preventDefault()});
-document.addEventListener('drop',e=>{const fs=e.dataTransfer.files;if(fs&&fs.length&&[...fs].some(f=>/^image\//.test(f.type))){e.preventDefault();queueShots(fs)}});
+document.addEventListener('drop',e=>{const fs0=e.dataTransfer.files,cs=fs0?[...fs0].filter(f=>/\.(csv|tsv|txt)$/i.test(f.name)||/csv|tab-separated/.test(f.type)):[];if(cs.length){e.preventDefault();openCsv(cs[0]);return}const fs=e.dataTransfer.files;if(fs&&fs.length&&[...fs].some(f=>/^image\//.test(f.type))){e.preventDefault();queueShots(fs)}});
 document.addEventListener('paste',e=>{const fs=[...(e.clipboardData?.items||[])].filter(i=>i.kind==='file'&&/^image\//.test(i.type)).map(i=>i.getAsFile());if(fs.length){e.preventDefault();queueShots(fs)}});
 
 /* closing positions + trade log */
@@ -777,6 +798,111 @@ $('ovr').onsubmit=e=>{e.preventDefault();const v=+$('ovrIn').value;if(v>0){setMa
 $('ovr').addEventListener('click',e=>{const p=e.target.dataset.pct;if(p!=null)setManual((manualSpot??liveSpot??spot)*(1+ +p/100))});
 $('ovrBack').onclick=()=>{manualSpot=null;spot=liveSpot||spot;manUI();render();record();$('msg').className='up';$('msg').textContent=`Back to the live price for ${sym}: ${spot.toFixed(2)}.`};
 $('qpx').title='Type a price in the box below to override it';
+
+/* CSV / TSV import: broker fills or this tool's own trade log */
+function parseCSV(txt){txt=txt.replace(/^﻿/,'');const first=(txt.split(/\r?\n/).find(l=>l.trim())||''),cnt=ch=>{let n=0,q=false;for(const c of first){if(c==='"')q=!q;else if(c===ch&&!q)n++}return n};
+  const dl=[',',';','\t','|'].sort((a,b)=>cnt(b)-cnt(a))[0],rows=[];let row=[],f='',q=false;
+  for(let i=0;i<txt.length;i++){const c=txt[i];if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;else if(c===dl){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(f);f='';if(row.some(x=>x.trim()))rows.push(row);row=[]}else f+=c}
+  row.push(f);if(row.some(x=>x.trim()))rows.push(row);return{rows,dl}}
+const nk=h=>String(h).toLowerCase().replace(/[^a-z0-9]/g,'');
+const CSVF={sym:['symbol','optionsymbol','contract','instrument','ticker','underlying','underlyingsymbol','security','product'],name:['name','description','securitydescription','contractdescription'],
+  type:['putcall','callput','optiontype','callorput','right','cp','type'],K:['strike','strikeprice'],exp:['expiry','expiration','expirationdate','expdate','exp','maturity','maturitydate'],
+  side:['side','action','buysell','direction','transaction','transactiontype','tradetype','activity','instruction','buyorsell'],qty:['filled','filledqty','filledquantity','quantity','qty','totalqty','contracts','size','position','shares'],
+  price:['avgprice','averageprice','avgfillprice','fillprice','filledprice','executionprice','tradeprice','averagecost','avgcost','costprice','price','cost'],
+  date:['filledtime','filltime','executiontime','executedtime','tradedate','tradetime','datetime','date','time','opendate','createdtime','placedtime'],status:['status','orderstatus','state'],fees:['fees','fee','commission','commissions','commfees','totalfees']};
+const CSVL={sym:'Symbol / contract',name:'Name / description',type:'Call / put',K:'Strike',exp:'Expiry',side:'Side',qty:'Quantity',price:'Price',date:'Date / time',status:'Status',fees:'Fees'};
+function guessCols(H){const h=H.map(nk),used=new Set(),m={};for(const[k,syn]of Object.entries(CSVF)){let idx=-1;for(const s2 of syn){const i=h.findIndex((x,j)=>x===s2&&!used.has(j));if(i>=0){idx=i;break}}
+    if(idx<0)for(const s2 of syn){const i=h.findIndex((x,j)=>!used.has(j)&&s2.length>3&&x.includes(s2));if(i>=0){idx=i;break}}if(idx>=0){m[k]=idx;used.add(idx)}}return m}
+const csvNum=x=>{if(x==null)return NaN;let t=String(x).trim().replace(/[$£€\s]/g,'').replace(/^@/,'');const neg=/^\(.*\)$/.test(t);t=t.replace(/[()]/g,'');if(/^-?\d{1,3}(\.\d{3})+,\d+$/.test(t))t=t.replace(/\./g,'').replace(',','.');else if(/^-?\d+,(\d{1,2}|\d{4,})$/.test(t))t=t.replace(',','.');else t=t.replace(/,/g,'');const v=parseFloat(t);return neg?-v:v};
+function dtOrder(vals){let dm=0,md=0;for(const v of vals){const m=String(v).match(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})\b/);if(m){if(+m[1]>12)dm++;if(+m[2]>12)md++}}return dm>md?'dm':'md'}
+function parseDT(v,ord){v=String(v||'').trim();if(!v)return null;let d=null,m;
+  if(m=v.match(/\b(20\d{2})[\/.\-](\d{1,2})[\/.\-](\d{1,2})/))d=mkDate(m[1],+m[2],+m[3]);
+  else if(m=v.match(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})\b/))d=ord==='dm'?mkDate(m[3],+m[2],+m[1]):mkDate(m[3],+m[1],+m[2]);
+  else{const ds=dates(v);d=ds[0]&&ds[0].v}if(!d)return null;
+  let t='00:00',tm=v.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?/);if(tm){let hh=+tm[1];if(tm[4]){const pm=/p/i.test(tm[4]);if(pm&&hh<12)hh+=12;if(!pm&&hh===12)hh=0}t=pad(hh)+':'+tm[2]}
+  const TZ={EST:-300,EDT:-240,CST:-360,CDT:-300,MST:-420,MDT:-360,PST:-480,PDT:-420,GMT:0,UTC:0,Z:0,BST:60,CET:60,CEST:120},zm=v.match(/\b(EST|EDT|ET|CST|CDT|MST|MDT|PST|PDT|GMT|UTC|BST|CET|CEST)\b|([+-])(\d{2}):?(\d{2})\s*$/);
+  if(zm&&tm){let off=null;if(zm[1]==='ET'){const guess=Date.parse(d+'T'+t+':00Z'),p2=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',timeZoneName:'shortOffset'}).formatToParts(new Date(guess)).find(x=>x.type==='timeZoneName');const mo=p2&&p2.value.match(/GMT([+-]\d+)/);off=mo?+mo[1]*60:-300}
+    else if(zm[1])off=TZ[zm[1]];else off=(zm[2]==='-'?-1:1)*(+zm[3]*60+ +zm[4]);
+    if(off!=null){const ms=Date.parse(d+'T'+t+':00Z')-off*6e4,L=new Date(ms);return{d:ymd(L),t:hm(L),ms}}}
+  return{d,t,ms:Date.parse(d+'T'+t)}}
+function parseContract(txt){txt=String(txt||'');let m=txt.replace(/\s+/g,' ').match(/\b([A-Z]{1,6})\s?(\d{2})(\d{2})(\d{2})([CP])(\d{8})\b/);
+  if(m)return{sym:m[1],exp:mkDate(m[2],+m[3],+m[4]),type:m[5],K:+m[6]/1000};
+  m=txt.match(/\b([A-Z]{1,6})(\d{2})(\d{2})(\d{2})([CP])(\d+(?:\.\d+)?)\b/);if(m)return{sym:m[1],exp:mkDate(m[2],+m[3],+m[4]),type:m[5],K:+m[6]};
+  const o={},sm=txt.match(/^\s*\$?([A-Z]{1,6})\b/);if(sm&&!STOP.has(sm[1]))o.sym=sm[1];const ds=dates(txt);if(ds[0])o.exp=ds[0].v;
+  m=txt.match(/\$?(\d+(?:\.\d+)?)\s*(call|put)s?\b/i)||txt.match(/\b(call|put)s?\b[^\d]{0,6}\$?(\d+(?:\.\d+)?)/i);
+  if(m){const nf=/\d/.test(m[1]);o.type=(nf?m[2]:m[1])[0].toUpperCase();o.K=+(nf?m[1]:m[2])}else{m=txt.match(/\b(\d+(?:\.\d+)?)\s?([CP])\b/);if(m){o.type=m[2];o.K=+m[1]}}return o}
+function csvSide(v){const t=String(v||'').toLowerCase().trim();if(!t)return null;
+  if(/sell\s*to\s*open|\bsto\b|sell\s*short|short\s*sell/.test(t))return{dir:-1,eff:'open'};if(/buy\s*to\s*close|\bbtc\b|buy\s*to\s*cover/.test(t))return{dir:1,eff:'close'};
+  if(/sell\s*to\s*close|\bstc\b/.test(t))return{dir:-1,eff:'close'};if(/buy\s*to\s*open|\bbto\b/.test(t))return{dir:1,eff:'open'};
+  if(/^(buy|bought|b|long|purchase)/.test(t))return{dir:1};if(/^(sell|sold|s|short)/.test(t))return{dir:-1};return null}
+let csv=null;
+function csvAnalyse(){const{H,R,map}=csv,g=k=>map[k]!=null&&map[k]>=0?k:null,ord=dtOrder(R.map(r=>g('date')?r[map.date]:'').concat(R.map(r=>g('exp')?r[map.exp]:'')));
+  const seen=new Set(db.csvSeen||[]),fills=[];
+  R.forEach((r,i)=>{const cell=k=>g(k)?String(r[map[k]]??'').trim():'',o={i,raw:r};
+    if(g('status')&&cell('status')&&!/fill|exec|complete|done|partial|closed|traded/i.test(cell('status'))){o.skip=`status "${cell('status')}"`;fills.push(o);return}
+    const c={...parseContract(cell('name')),...parseContract(cell('sym'))};if(!c.sym&&cell('sym')&&/^[A-Za-z.]{1,6}$/.test(cell('sym')))c.sym=cell('sym').toUpperCase();
+    if(g('type')&&cell('type')){const tt=cell('type').toLowerCase();if(/^c/.test(tt))c.type='C';else if(/^p/.test(tt))c.type='P'}
+    if(g('K')&&csvNum(cell('K'))>0)c.K=csvNum(cell('K'));if(g('exp')&&cell('exp')){const e=parseDT(cell('exp'),ord);if(e)c.exp=e.d}
+    if(!c.sym||!c.type||!(c.K>0)||!c.exp){o.skip=c.sym||c.K?'not an option contract (no strike / expiry / call-put found)':'no contract found';fills.push(o);return}
+    let q=csvNum(cell('qty'));const sd=csvSide(cell('side'));if(!isFinite(q)||q===0){o.skip='no quantity';fills.push(o);return}
+    const dir=sd?sd.dir:(q<0?-1:1);q=Math.abs(q);const px=Math.abs(csvNum(cell('price')));if(!isFinite(px)){o.skip='no price';fills.push(o);return}
+    const dt=g('date')?parseDT(cell('date'),ord):null,fee=Math.abs(csvNum(cell('fees')))||0,key=`${c.sym}|${c.type}|${c.K}|${c.exp}`,fp=`${key}|${dir}|${q}|${px}|${dt?dt.d+' '+dt.t:'#'+i}`;
+    Object.assign(o,{c,key,dir,eff:sd&&sd.eff,q,px,dt,fee,fp,dup:seen.has(fp)});fills.push(o)});
+  const ok2=fills.filter(f=>!f.skip&&!f.dup),ord2=ok2.map((f,j)=>({f,j})).sort((a,b)=>((a.f.dt&&a.f.dt.ms)||0)-((b.f.dt&&b.f.dt.ms)||0)||(csv.rev?b.j-a.j:a.j-b.j)).map(x=>x.f);
+  const lots={},closed=[];
+  for(const f of ord2){const L2=lots[f.key]=lots[f.key]||[];let q=f.q,feeLeft=f.fee;
+    while(q>0&&L2.length&&L2[0].side===-f.dir){const lot=L2[0],m=Math.min(q,lot.q),feeOpen=lot.fee*m/lot.q0,feeClose=f.fee*m/f.q;
+      closed.push({c:f.c,side:lot.side,qty:m,entry:lot.px,exit:f.px,edate:lot.dt&&lot.dt.d||'',etime:lot.dt&&lot.dt.t||'',xdate:f.dt&&f.dt.d||today(),fees:+(feeOpen+feeClose).toFixed(2),pnl:+(lot.side*m*db.mult*(f.px-lot.px)-feeOpen-feeClose).toFixed(2)});
+      lot.q-=m;q-=m;feeLeft-=feeClose;if(lot.q<=1e-9)L2.shift()}
+    if(q>0)L2.push({side:f.dir,q,q0:q,px:f.px,dt:f.dt,fee:Math.max(feeLeft,0),c:f.c})}
+  const open=[];for(const L2 of Object.values(lots)){const by={};for(const lot of L2){const k2=lot.side;(by[k2]=by[k2]||[]).push(lot)}
+    for(const arr of Object.values(by)){const q=arr.reduce((a,x)=>a+x.q,0),px=arr.reduce((a,x)=>a+x.px*x.q,0)/q,first=arr[0];open.push({c:first.c,side:first.side,qty:q,entry:+px.toFixed(4),edate:first.dt&&first.dt.d||today(),etime:first.dt&&first.dt.t||''})}}
+  return{fills,closed,open}}
+function csvOwnLog(H,R){const h=H.map(nk),ix=k=>h.indexOf(k),need=['closedate','ticker','strike','expiry','entryprice','exitprice'];if(!need.every(k=>ix(k)>=0))return null;
+  const seen=new Set(db.csvSeen||[]),out=[];for(const r of R){const v=k=>ix(k)>=0?r[ix(k)]:'';if(/^total/i.test(String(v('position')).trim()))continue;
+    const e={xdate:v('closedate'),sym:String(v('ticker')).toUpperCase(),type:/^p/i.test(v('type'))?'P':'C',side:/^s/i.test(v('side'))?-1:1,qty:csvNum(v('qty'))||1,mult:csvNum(v('multiplier'))||100,K:csvNum(v('strike')),exp:v('expiry'),edate:v('entrydate'),
+      entry:csvNum(v('entryprice')),exit:csvNum(v('exitprice')),spotEntry:csvNum(v('stockatentry'))||0,spotExit:csvNum(v('stockatexit'))||0,fees:csvNum(v('fees'))||0,pnl:csvNum(v('pnl')),tradeName:v('tab')||'CSV import',note:v('note'),grpName:v('trade')};
+    if(!e.sym||!(e.K>0)||!isFinite(e.entry)||!isFinite(e.exit))continue;if(!isFinite(e.pnl))e.pnl=+(e.side*e.qty*e.mult*(e.exit-e.entry)-e.fees).toFixed(2);
+    e.fp=['log',e.xdate,e.sym,e.type,e.side,e.qty,e.K,e.exp,e.entry,e.exit].join('|');e.dup=seen.has(e.fp);out.push(e)}return out}
+function csvRender(){const{H,R,own}=csv;$('csvMapW').hidden=!!own;
+  if(own){const n=own.filter(e=>!e.dup),tot=n.reduce((a,e)=>a+e.pnl,0),gr=new Set(n.map(e=>e.grpName).filter(Boolean));
+    $('csvSum').innerHTML=`This is a <b class="amb">trade log</b> exported from this tool: ${own.length} logged legs${own.length-n.length?`, ${own.length-n.length} already in your log (skipped)`:''}.`;
+    $('csvRes').innerHTML=[['Legs to add',n.length,''],['Paired trades',gr.size,''],['Realised P&L',n.length?fp(tot):'—',cls(tot)]].map(([a,b,c])=>`<div><span>${a}</span><b class="${c}">${esc(b)}</b></div>`).join('');
+    $('csvOpen').parentElement.hidden=true;$('csvClosed').parentElement.hidden=false;
+    $('csvPrev').innerHTML='<thead><tr><th>Closed</th><th style="text-align:left">Position</th><th>Qty</th><th>Entry</th><th>Exit</th><th>P&amp;L</th><th style="text-align:left">Trade</th></tr></thead><tbody>'+own.slice(0,200).map(e=>`<tr class="${e.dup?'sk':''}"><td>${esc(e.xdate)}</td><td style="text-align:left">${esc(legLabel(e,e.sym))}${e.dup?' (already in log)':''}</td><td class="num">${e.qty}</td><td class="num">${e.entry}</td><td class="num">${e.exit}</td><td class="num ${cls(e.pnl)}">${esc(fp(e.pnl,2))}</td><td style="text-align:left" class="dim">${esc(e.grpName||'')}</td></tr>`).join('')+'</tbody>';
+    $('csvGo').disabled=!n.length;return}
+  $('csvOpen').parentElement.hidden=false;
+  $('csvMap').innerHTML=Object.keys(CSVF).map(k=>`<label>${CSVL[k]}<select data-k="${k}"><option value="-1">(none)</option>${H.map((x,i)=>`<option value="${i}"${csv.map[k]===i?' selected':''}>${esc(x||'Column '+(i+1))}</option>`).join('')}</select></label>`).join('')+
+    `<label>Row order<select id="csvRev"><option value="0"${csv.rev?'':' selected'}>Oldest first</option><option value="1"${csv.rev?' selected':''}>Newest first</option></select></label>`;
+  const A=csv.A=csvAnalyse(),good=A.fills.filter(f=>!f.skip&&!f.dup),dups=A.fills.filter(f=>f.dup).length,sk=A.fills.filter(f=>f.skip).length,tot=A.closed.reduce((a,x)=>a+x.pnl,0),tick=[...new Set(A.open.map(o=>o.c.sym))];
+  $('csvSum').innerHTML=`Read <b>${R.length}</b> rows: <b class="up">${good.length}</b> option fills to use${dups?`, ${dups} already imported (skipped)`:''}${sk?`, <span class="dim">${sk} skipped</span>`:''}. Buys and sells of the same contract are matched oldest-first.`;
+  $('csvRes').innerHTML=[['Closed round trips',A.closed.length,''],['Realised P&L',A.closed.length?fp(tot):'—',cls(tot)],['Open positions',A.open.length,''],['Tickers',tick.join(', ')||'—','']].map(([a,b,c])=>`<div><span>${a}</span><b class="${c}">${esc(b)}</b></div>`).join('');
+  $('csvPrev').innerHTML='<thead><tr><th>#</th><th style="text-align:left">Contract</th><th>Side</th><th>Qty</th><th>Price</th><th>Time</th><th style="text-align:left">Status</th></tr></thead><tbody>'+
+    A.fills.slice(0,300).map(f=>f.skip||f.dup?`<tr class="sk"><td>${f.i+2}</td><td style="text-align:left" colspan="5">${esc(f.raw.filter(Boolean).slice(0,4).join(' · ').slice(0,90))}</td><td style="text-align:left">${f.dup?'already imported':'skipped: '+esc(f.skip)}</td></tr>`:
+      `<tr><td>${f.i+2}</td><td style="text-align:left">${esc(`${f.c.sym} ${f.c.K} ${f.c.type==='C'?'call':'put'} ${f.c.exp}`)}</td><td class="${f.dir>0?'up':'dn'}">${f.dir>0?'BUY':'SELL'}${f.eff?' to '+f.eff:''}</td><td class="num">${f.q}</td><td class="num">${f.px}</td><td class="num">${f.dt?esc(f.dt.d+' '+f.dt.t):'—'}</td><td style="text-align:left" class="up">ok</td></tr>`).join('')+'</tbody>';
+  $('csvGo').disabled=!(A.closed.length||A.open.length)}
+async function openCsv(file){try{const txt=await file.text(),{rows}=parseCSV(txt);if(rows.length<2)throw new Error('the file has no data rows');
+    let hi=rows.findIndex(r=>r.filter(x=>String(x).trim()).length>=3);if(hi<0)hi=0;const H=rows[hi].map(x=>String(x).trim()),R=rows.slice(hi+1).filter(r=>r.some(x=>String(x).trim()));
+    const own=csvOwnLog(H,R),map=guessCols(H),dc=map.date;let rev=false;
+    if(dc!=null){const ord=dtOrder(R.map(r=>r[dc])),ts=R.map(r=>parseDT(r[dc],ord)).filter(Boolean).map(x=>x.ms);if(ts.length>1&&ts[0]>ts[ts.length-1])rev=true}
+    csv={H,R,map,own,rev,name:file.name};$('csvName').textContent=' · '+file.name;csvRender();$('csvD').showModal()}
+  catch(e){$('msg').className='dn';$('msg').textContent=`Couldn't read ${file.name}: ${e.message||e}`}}
+$('csvBtn').onclick=()=>$('csvIn').click();$('csvIn').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)openCsv(f)};
+$('csvMap').addEventListener('change',e=>{if(e.target.id==='csvRev')csv.rev=e.target.value==='1';else csv.map[e.target.dataset.k]=+e.target.value;csvRender()});
+$('csvCancel').onclick=()=>$('csvD').close();
+$('csvGo').onclick=async()=>{const seen=new Set(db.csvSeen||[]);let nLog=0,nLeg=0,tabs=[];
+  if(csv.own){if($('csvClosed').checked){const gmap={};for(const e of csv.own.filter(x=>!x.dup)){let grp;if(e.grpName){grp=gmap[e.grpName]||(gmap[e.grpName]=uid());db.groups[grp]=db.groups[grp]||{name:e.grpName,created:Date.now()}}
+      db.journal.push({id:uid(),tradeId:'csv',tradeName:e.tradeName,sym:e.sym,type:e.type,side:e.side,K:e.K,exp:e.exp,qty:e.qty,mult:e.mult,entry:e.entry,exit:e.exit,edate:e.edate,xdate:e.xdate,spotEntry:e.spotEntry,spotExit:e.spotExit,iv:0,fees:e.fees,pnl:e.pnl,note:e.note,grp,leg:{type:e.type,side:e.side,qty:e.qty,K:e.K,exp:e.exp,entry:e.entry,iv:'',d:'',g:'',t:'',v:'',ref:e.spotEntry||'',edate:e.edate},at:Date.now()});seen.add(e.fp);nLog++}
+      for(const g of Object.keys(gmap))if(db.journal.filter(x=>x.grp===gmap[g]).length<2){db.journal.forEach(x=>{if(x.grp===gmap[g])delete x.grp});delete db.groups[gmap[g]]}}}
+  else{const A=csv.A;
+    if($('csvClosed').checked)for(const x of A.closed){db.journal.push({id:uid(),tradeId:'csv',tradeName:'CSV import',sym:x.c.sym,type:x.c.type,side:x.side,K:x.c.K,exp:x.c.exp,qty:x.qty,mult:db.mult,entry:x.entry,exit:x.exit,edate:x.edate,xdate:x.xdate,spotEntry:0,spotExit:0,iv:0,fees:x.fees,pnl:x.pnl,note:'Imported from '+csv.name,leg:{type:x.c.type,side:x.side,qty:x.qty,K:x.c.K,exp:x.c.exp,entry:x.entry,iv:'',d:'',g:'',t:'',v:'',ref:'',edate:x.edate,etime:x.etime},at:Date.now()});nLog++}
+    if($('csvOpen').checked){syncT();const by={};for(const o of A.open)(by[o.c.sym]=by[o.c.sym]||[]).push(o);
+      for(const[s2,arr]of Object.entries(by)){const t=newTrade(s2);t.legs=arr.map(o=>({type:o.c.type,side:o.side,qty:o.qty,K:o.c.K,exp:o.c.exp,entry:o.entry,iv:'',d:'',g:'',t:'',v:'',ref:'',edate:o.edate,etime:o.etime}));t.auto=true;t.name=autoName(t);db.trades.push(t);tabs.push(t);nLeg+=arr.length}}
+    for(const f of A.fills)if(!f.skip&&!f.dup&&(($('csvClosed').checked&&$('csvOpen').checked)))seen.add(f.fp)}
+  db.csvSeen=[...seen].slice(-20000);$('csvD').close();save();drawLog();
+  if(tabs.length){const mine=tabs.find(t=>t.sym===sym)||tabs[0];await switchTrade(mine.id)}else render();
+  $('msg').className='up';$('msg').textContent=`Imported from ${csv.name}: ${nLog} closed leg${nLog===1?'':'s'} into the trade log${nLeg?`, ${nLeg} open leg${nLeg===1?'':'s'} into ${tabs.length} new tab${tabs.length===1?'':'s'} (${tabs.map(t=>t.sym).join(', ')}). Set "Spot @ entry" on imported legs so P&L tracks the stock move.`:'.'}`};
 
 /* trade tabs */
 const shortD=x=>{const d=new Date(x+'T12:00');return isNaN(d)?'':d.getDate()+' '+d.toLocaleString('en-GB',{month:'short'})};
